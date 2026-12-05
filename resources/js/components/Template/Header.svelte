@@ -1,10 +1,9 @@
 <script lang="ts">
-    import { onMount, onDestroy } from 'svelte';
     import { Link, page } from '@inertiajs/svelte';
+    import { onMount, onDestroy } from 'svelte';
 
     let scrolled = $state(false);
     let mobileNavOpen = $state(false);
-    let headerElement: HTMLElement;
     // Reserves the header's normal-flow height once it becomes `fixed` on
     // scroll, so content below doesn't jump up / end up hidden behind it.
     let headerHeight = $state(0);
@@ -16,9 +15,6 @@
     onMount(() => {
         window.addEventListener('scroll', handleScroll);
         handleScroll();
-        if (headerElement) {
-            headerHeight = headerElement.offsetHeight;
-        }
     });
 
     onDestroy(() => {
@@ -38,9 +34,11 @@
     function toggleSubMenu(event: MouseEvent) {
         const target = event.currentTarget as HTMLElement;
         const li = target.closest('li.dropdown');
+
         if (!li) {
             return;
         }
+
         event.preventDefault();
         li.classList.toggle('open');
     }
@@ -60,38 +58,41 @@
         if (exact) {
             return currentPath === href;
         }
+
         return currentPath === href || currentPath.startsWith(href + '/');
     }
 
-    const vehicleCategories = $derived((page.props.vehicleCategories as any[]) || []);
+    const vehicleCategories = $derived(
+        (page.props.vehicleCategories as any[]) || [],
+    );
 </script>
 
 <header
     class="main-header sticky-header sticky-header--normal"
     class:scrolled
-    bind:this={headerElement}
+    bind:offsetHeight={headerHeight}
 >
     <div class="container">
         <div class="main-header__inner">
             <div class="main-header__logo">
-                <Link
-                    href="/"
-                    style="display: flex; align-items: center; gap: 12px;"
-                >
+                <Link href="/" class="header-brand">
                     <img
-                        src={page.props.settings?.logo || "/assets/images/siwride_logo.png"}
-                        alt={page.props.settings?.business_name || "Siwride"}
-                        width="70"
-                        style="border: 2px solid white; border-radius: 50%; padding: 2px; background-color: white;"
+                        src={page.props.settings?.logo ||
+                            '/assets/images/siwride_logo.png'}
+                        alt={page.props.settings?.business_name || 'Siwride'}
+                        width="40"
+                        height="40"
                     />
                     <span
-                        style="color: white; font-size: 30px; font-weight: 700; letter-spacing: 1px;"
-                        >{page.props.settings?.business_name || "SIWRIDE"}</span
+                        >{page.props.settings?.business_name || 'SIWRIDE'}</span
                     >
                 </Link>
             </div>
 
-            <nav class="main-header__nav main-menu" style="margin-right: 24px;">
+            <nav
+                class="main-header__nav main-menu"
+                aria-label="Main navigation"
+            >
                 <ul class="main-menu__list">
                     <li class:current={isActive('/', true)}>
                         <Link href="/">Home</Link>
@@ -121,9 +122,16 @@
                     <li class="dropdown" class:current={isActive('/vehicles')}>
                         <Link href="/vehicles">Vehicles</Link>
                         <ul>
-                            {#each vehicleCategories as category}
-                                <li class:current={isActive(`/vehicles/${category.slug}`, true)}>
-                                    <Link href={`/vehicles/${category.slug}`}>{category.title}</Link>
+                            {#each vehicleCategories as category (category.slug)}
+                                <li
+                                    class:current={isActive(
+                                        `/vehicles/${category.slug}`,
+                                        true,
+                                    )}
+                                >
+                                    <Link href={`/vehicles/${category.slug}`}
+                                        >{category.title}</Link
+                                    >
                                 </li>
                             {/each}
                         </ul>
@@ -153,23 +161,41 @@
                             </li>
                         </ul>
                     </li>
-                    <li
-                        class="dropdown"
-                        class:current={isActive('/booking')}
-                    >
+                    <li class="dropdown" class:current={isActive('/booking')}>
                         <Link href="/booking">Booking</Link>
                         <ul>
-                            <li class:current={isActive('/booking/airport-transfer', true)}>
-                                <Link href="/booking/airport-transfer">Airport Transfer</Link>
+                            <li
+                                class:current={isActive(
+                                    '/booking/airport-transfer',
+                                    true,
+                                )}
+                            >
+                                <Link href="/booking/airport-transfer"
+                                    >Airport Transfer</Link
+                                >
                             </li>
                             <li class:current={isActive('/booking/tour', true)}>
                                 <Link href="/booking/tour">Tour Package</Link>
                             </li>
-                            <li class:current={isActive('/booking/sharing-ride', true)}>
-                                <Link href="/booking/sharing-ride">Sharing Ride</Link>
+                            <li
+                                class:current={isActive(
+                                    '/booking/sharing-ride',
+                                    true,
+                                )}
+                            >
+                                <Link href="/booking/sharing-ride"
+                                    >Sharing Ride</Link
+                                >
                             </li>
-                            <li class:current={isActive('/booking/hourly', true)}>
-                                <Link href="/booking/hourly">Hourly Service</Link>
+                            <li
+                                class:current={isActive(
+                                    '/booking/hourly',
+                                    true,
+                                )}
+                            >
+                                <Link href="/booking/hourly"
+                                    >Hourly Service</Link
+                                >
                             </li>
                         </ul>
                     </li>
@@ -184,14 +210,23 @@
                     >
                         <Link href="/partners">Partners</Link>
                         <ul>
-                            <li class:current={isActive('/drive-with-us', true)}>
+                            <li
+                                class:current={isActive('/drive-with-us', true)}
+                            >
                                 <Link href="/drive-with-us">Drive with Us</Link>
                             </li>
                             <li class:current={isActive('/partners', true)}>
                                 <Link href="/partners">Our Partners</Link>
                             </li>
-                            <li class:current={isActive('/become-partner', true)}>
-                                <Link href="/become-partner">Become a Partner</Link>
+                            <li
+                                class:current={isActive(
+                                    '/become-partner',
+                                    true,
+                                )}
+                            >
+                                <Link href="/become-partner"
+                                    >Become a Partner</Link
+                                >
                             </li>
                         </ul>
                     </li>
@@ -206,6 +241,7 @@
                     class="mobile-nav__btn mobile-nav__toggler"
                     aria-label="Open mobile menu"
                     aria-expanded={mobileNavOpen}
+                    aria-controls="public-mobile-navigation"
                     onclick={() => (mobileNavOpen = true)}
                 >
                     <span></span>
@@ -214,13 +250,13 @@
                 </button>
 
                 {#if page.props.auth?.customer}
-                    <div class="main-header__btn ml-2">
+                    <div class="main-header__btn">
                         <a href="/customer/profile" class="travhub-btn"
                             ><span>Profile</span></a
                         >
                     </div>
                 {:else}
-                    <div class="main-header__btn ml-2">
+                    <div class="main-header__btn">
                         <a href="/customer/login" class="travhub-btn"
                             ><span>Log in</span></a
                         >
@@ -236,7 +272,20 @@
 {/if}
 
 <!-- ==================== Mobile Nav Drawer ==================== -->
-<div class="mobile-nav__wrapper" class:expanded={mobileNavOpen}>
+<svelte:window
+    onkeydown={(event) => {
+        if (event.key === 'Escape') {
+            mobileNavOpen = false;
+        }
+    }}
+/>
+
+<div
+    id="public-mobile-navigation"
+    class="mobile-nav__wrapper site-mobile-nav"
+    class:expanded={mobileNavOpen}
+    inert={!mobileNavOpen}
+>
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
@@ -254,14 +303,15 @@
         </button>
 
         <div class="logo-box">
-            <a href="/" style="display: flex; align-items: center; gap: 10px;">
+            <a href="/" class="header-brand">
                 <img
-                    src={page.props.settings?.logo || "/assets/images/siwride_logo.png"}
-                    width="48"
-                    alt={page.props.settings?.business_name || "Siwride"}
-                    style="border-radius: 50%; background: white; padding: 2px;"
+                    src={page.props.settings?.logo ||
+                        '/assets/images/siwride_logo.png'}
+                    width="40"
+                    height="40"
+                    alt={page.props.settings?.business_name || 'Siwride'}
                 />
-                <span style="font-size: 22px; font-weight: 700;">{page.props.settings?.business_name || "SIWRIDE"}</span>
+                <span>{page.props.settings?.business_name || 'SIWRIDE'}</span>
             </a>
         </div>
 
@@ -311,8 +361,13 @@
                         Vehicles <i class="fa fa-angle-down"></i>
                     </a>
                     <ul>
-                        {#each vehicleCategories as category}
-                            <li class:current={isActive(`/vehicles/${category.slug}`, true)}>
+                        {#each vehicleCategories as category (category.slug)}
+                            <li
+                                class:current={isActive(
+                                    `/vehicles/${category.slug}`,
+                                    true,
+                                )}
+                            >
                                 <a
                                     href={`/vehicles/${category.slug}`}
                                     onclick={() => (mobileNavOpen = false)}
@@ -364,16 +419,18 @@
                         </li>
                     </ul>
                 </li>
-                <li
-                    class="dropdown"
-                    class:current={isActive('/booking')}
-                >
+                <li class="dropdown" class:current={isActive('/booking')}>
                     <!-- svelte-ignore a11y_invalid_attribute -->
                     <a href="#" onclick={toggleSubMenu}>
                         Booking <i class="fa fa-angle-down"></i>
                     </a>
                     <ul>
-                        <li class:current={isActive('/booking/airport-transfer', true)}>
+                        <li
+                            class:current={isActive(
+                                '/booking/airport-transfer',
+                                true,
+                            )}
+                        >
                             <a
                                 href="/booking/airport-transfer"
                                 onclick={() => (mobileNavOpen = false)}
@@ -387,7 +444,12 @@
                                 >Tour Package</a
                             >
                         </li>
-                        <li class:current={isActive('/booking/sharing-ride', true)}>
+                        <li
+                            class:current={isActive(
+                                '/booking/sharing-ride',
+                                true,
+                            )}
+                        >
                             <a
                                 href="/booking/sharing-ride"
                                 onclick={() => (mobileNavOpen = false)}
@@ -514,221 +576,261 @@
 </div>
 
 <style>
-    .main-header__logo,
-    .main-header__right {
+    .main-header {
+        height: 72px;
+        background: #fff;
+        border-bottom: 1px solid #e5e7eb;
+        z-index: 9999;
+        transition: box-shadow 180ms ease;
+    }
+
+    .main-header.scrolled {
+        position: fixed;
+        inset: 0 0 auto;
+        box-shadow: 0 4px 20px rgb(15 23 42 / 6%);
+    }
+
+    .main-header > .container {
+        width: 100%;
+        max-width: 1368px;
+        height: 100%;
+        padding-inline: 24px;
+    }
+
+    .main-header__inner {
+        height: 100%;
+        gap: 24px;
+        padding: 0;
+        border-radius: 0;
+    }
+
+    .main-header .main-header__logo {
+        width: auto !important;
+        min-width: 0 !important;
+        padding: 0;
+        border-radius: 0;
+        background: transparent;
         flex-shrink: 0;
     }
 
-    .main-header__right {
-        margin-left: auto;
+    .main-header__logo :global(a),
+    .header-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--travhub-base, #d11f1f);
+        text-decoration: none;
     }
 
-    :global(.main-header__nav > .main-menu__list > li + li) {
-        margin-left: 20px !important;
+    .main-header__logo img,
+    .header-brand img {
+        width: 40px;
+        height: 40px;
+        object-fit: contain;
+        flex-shrink: 0;
     }
 
-    :global(.main-header__nav > .main-menu__list > li > a) {
+    .main-header__logo span,
+    .header-brand span {
+        font-size: 22px;
+        font-weight: 700;
+        letter-spacing: -0.5px;
         white-space: nowrap;
     }
 
-    @media (max-width: 1399px) {
+    .main-header__nav {
+        height: 100%;
+        margin-inline: auto;
+    }
+
+    .main-header__nav :global(.main-menu__list) {
+        height: 100%;
+        gap: 20px;
+    }
+
+    .main-header__nav :global(.main-menu__list > li) {
+        display: flex;
+        align-items: center;
+        height: 100%;
+        padding: 0;
+        margin: 0 !important;
+    }
+
+    .main-header__nav :global(.main-menu__list > li > a) {
+        height: 100%;
+        font-size: 14px;
+        font-weight: 500;
+        text-transform: none;
+        white-space: nowrap;
+        text-shadow: none;
+    }
+
+    .main-header__nav :global(.main-menu__list > li.dropdown > a::after) {
+        content: '';
+        width: 6px;
+        height: 6px;
+        margin: -3px 0 0 8px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(45deg);
+    }
+
+    .main-header__nav :global(.main-menu__list > li > ul) {
+        top: calc(100% - 4px);
+        left: -12px;
+        height: auto;
+        min-width: 224px;
+        gap: 0;
+        padding: 6px;
+        border: 1px solid #e5e7eb;
+        border-radius: 10px;
+        box-shadow: 0 12px 30px rgb(15 23 42 / 10%);
+        transition:
+            opacity 150ms ease,
+            visibility 150ms ease;
+        transform: none;
+    }
+
+    .main-header__nav :global(.main-menu__list > li:focus-within > ul) {
+        opacity: 1;
+        visibility: visible;
+        transform: none;
+    }
+
+    .main-header__nav :global(.main-menu__list li ul li > a) {
+        padding: 8px 12px;
+        margin: 0;
+        border-radius: 6px;
+        font-size: 14px;
+        line-height: 24px;
+        text-transform: none;
+    }
+
+    .main-header__nav :global(.main-menu__list li ul li > a::after) {
+        display: none;
+    }
+
+    .main-header__right {
+        flex-shrink: 0;
+        gap: 16px;
+    }
+
+    .main-header__btn {
+        min-width: 0;
+    }
+
+    .main-header :global(.travhub-btn),
+    .site-mobile-nav :global(.travhub-btn) {
+        height: 40px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0 20px;
+        border-radius: 8px;
+        font-size: 14px;
+        line-height: 20px;
+    }
+
+    .main-header .mobile-nav__btn {
+        width: 44px;
+        height: 44px;
+        justify-content: center;
+        margin: 0;
+        padding: 10px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+    }
+
+    .main-header :global(:focus-visible),
+    .site-mobile-nav :global(:focus-visible) {
+        outline: 2px solid var(--travhub-base, #d11f1f);
+        outline-offset: 3px;
+    }
+
+    @media (max-width: 1199px) {
+        .main-header {
+            height: 64px;
+        }
+
         .main-header__nav {
             display: none;
         }
 
-        .main-header .mobile-nav__btn {
-            display: flex;
+        .main-header__right {
+            margin-left: auto;
         }
     }
 
-    /* ── Sticky header ──
-       position: sticky would be the simpler fix, but .page-wrapper has
-       overflow: hidden (travhub.css), which silently breaks sticky
-       positioning. Using fixed instead, paired with a spacer element
-       (rendered below) that reserves the header's height so content
-       doesn't jump up / get covered when the class toggles. */
-    :global(.main-header.scrolled) {
-        position: fixed !important;
-        top: 0 !important;
-        left: 0 !important;
-        right: 0 !important;
-        z-index: 9999 !important;
-        background: transparent !important;
-        box-shadow: none !important;
-        transition: all 0.3s ease !important;
-        padding: 0 !important;
-        border-radius: 0 0 15px 15px !important;
+    .site-mobile-nav {
+        z-index: 10000;
     }
 
-    :global(.main-header.scrolled .main-header__inner) {
-        padding: 0 50px 0 0 !important;
-        transition: all 0.3s ease !important;
-        height: 70px !important;
-        display: flex !important;
-        align-items: center !important;
-        box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1) !important;
-        border-radius: 0 0 14px 15px !important;
+    .site-mobile-nav :global(.mobile-nav__content) {
+        width: min(360px, calc(100vw - 32px));
+        padding: 24px;
+        background: #fff;
+        box-shadow: 8px 0 32px rgb(15 23 42 / 12%);
     }
 
-    :global(.main-header.scrolled .main-header__logo) {
-        height: 100% !important;
-        display: flex !important;
-        align-items: center !important;
-        border-radius: 0 0 30px 15px;
+    .site-mobile-nav :global(.logo-box) {
+        margin-bottom: 24px;
     }
 
-    /* ── Mobile header redesign ──
-       The desktop look nests a red "logo card" inside a white rounded
-       card inside a black bar, which on narrow screens shows up as an
-       off-center pill with the black bar peeking through the corners.
-       Below 767px, flatten it into one solid, edge-to-edge red bar. */
-    @media (max-width: 767px) {
-        :global(.main-header .container) {
-            padding-left: 0 !important;
-            padding-right: 0 !important;
-        }
-
-        :global(.main-header .main-header__inner) {
-            background-color: var(--travhub-base, #d11f1f) !important;
-            border-radius: 0 !important;
-            padding: 14px 20px !important;
-        }
-
-        :global(.main-header .main-header__logo) {
-            background-color: transparent !important;
-            border-radius: 0 !important;
-            padding: 0 !important;
-            width: auto !important;
-            min-width: 0 !important;
-        }
-
-        :global(.main-header .main-header__logo img) {
-            width: 42px !important;
-            height: 42px !important;
-        }
-
-        :global(.main-header .main-header__logo span) {
-            font-size: 20px !important;
-        }
-
-        :global(.main-header .mobile-nav__btn span) {
-            background-color: #fff !important;
-        }
-    }
-
-    :global(.main-header) {
-        transition: all 0.3s ease !important;
-    }
-    :global(.main-header .main-header__logo img) {
-        transition: all 0.3s ease !important;
-    }
-    :global(.main-header .main-header__logo span) {
-        transition: all 0.3s ease !important;
-    }
-    :global(.main-header .main-menu__list > li > a) {
-        transition: all 0.3s ease !important;
-    }
-    :global(.main-header .travhub-btn) {
-        transition: all 0.3s ease !important;
-    }
-
-    /* ── Burger button reset ── */
-    :global(.mobile-nav__btn.mobile-nav__toggler) {
-        background: transparent;
-        border: none;
-        cursor: pointer;
-        padding: 4px;
-    }
-
-    /* ── Close button reset ── */
-    :global(.mobile-nav__close) {
-        background: transparent;
-        border: none;
-        cursor: pointer;
-        font-size: 22px;
+    .mobile-nav__close {
         position: absolute;
-        top: 18px;
-        right: 18px;
-        color: var(--travhub-black, #222);
-        line-height: 1;
-        z-index: 10;
+        top: 24px;
+        right: 16px;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: #334155;
+        font-size: 20px;
     }
 
-    /* ── Mobile nav accordion ── */
-    :global(.mobile-nav__container .main-menu__list .dropdown > ul) {
+    .site-mobile-nav :global(.main-menu__list .dropdown > ul) {
         display: none;
-        padding-left: 16px;
-        padding-top: 4px;
+        padding: 4px 0 4px 12px;
+        border: 0;
     }
 
-    :global(.mobile-nav__container .main-menu__list .dropdown.open > ul) {
+    .site-mobile-nav :global(.main-menu__list .dropdown.open > ul) {
         display: block;
     }
 
-    :global(.mobile-nav__container .main-menu__list > li > a) {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 12px 0;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-        color: #ffffff;
-        font-weight: 600;
-        font-size: 16px;
-        text-decoration: none;
-        transition: color 0.2s;
+    .site-mobile-nav :global(.main-menu__list li),
+    .site-mobile-nav :global(.main-menu__list li > a) {
+        border-color: #eef0f2;
     }
 
-    :global(.mobile-nav__container .main-menu__list .dropdown > ul li a) {
-        display: block;
-        padding: 9px 0;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-        color: rgba(255, 255, 255, 0.75);
-        font-size: 15px;
-        text-decoration: none;
-        transition: color 0.2s;
+    .site-mobile-nav :global(.main-menu__list li > a) {
+        height: auto;
+        min-height: 44px;
+        padding: 8px 0;
+        color: #334155;
+        font-size: 14px;
+        font-weight: 500;
+        text-transform: none;
     }
 
-    :global(.mobile-nav__container .main-menu__list > li.current > a) {
-        color: var(--travhub-base, #e52029);
+    .site-mobile-nav :global(.main-menu__list li.current > a),
+    .site-mobile-nav :global(.main-menu__list li > a:hover) {
+        color: var(--travhub-base, #d11f1f);
     }
 
-    :global(
-        .mobile-nav__container .main-menu__list .dropdown > ul li.current > a
-    ) {
-        color: var(--travhub-base, #e52029);
-    }
-
-    :global(.mobile-nav__container .main-menu__list li a:hover) {
-        color: var(--travhub-base, #e52029);
-    }
-
-    :global(
-        .mobile-nav__container
-            .main-menu__list
-            .dropdown.open
-            > a
-            .fa-angle-down
-    ) {
+    .site-mobile-nav :global(.dropdown.open > a .fa-angle-down) {
         transform: rotate(180deg);
     }
 
-    :global(
-        .mobile-nav__container .main-menu__list .dropdown > a .fa-angle-down
-    ) {
-        transition: transform 0.2s;
+    .site-mobile-nav :global(.mobile-nav__btn-wrap) {
+        margin: 24px 0;
     }
 
-    /* ── Mobile nav wrapper z-index (above navbar) ── */
-    :global(.mobile-nav__wrapper) {
-        z-index: 99999 !important;
-    }
-
-    :global(.mobile-nav__content) {
-        z-index: 99999 !important;
-    }
-
-    /* ── Login button in sidebar ── */
-    :global(.mobile-nav__btn-wrap) {
-        margin: 20px 0 10px;
+    .site-mobile-nav :global(.mobile-nav__contact a),
+    .site-mobile-nav :global(.mobile-nav__social a) {
+        color: #475569;
     }
 </style>
