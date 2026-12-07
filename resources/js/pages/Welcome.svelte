@@ -104,7 +104,6 @@
     });
 
     import Preloader from '@/components/Template/Preloader.svelte';
-    import Topbar from '@/components/Template/Topbar.svelte';
     import Header from '@/components/Template/Header.svelte';
     import Footer from '@/components/Template/Footer.svelte';
     import BookingSearch from '@/components/BookingSearch.svelte';
@@ -118,7 +117,6 @@
 <Preloader />
 
 <div class="page-wrapper">
-    <Topbar />
     <Header {auth} />
 
     <section class="hero-one">
@@ -1387,18 +1385,6 @@
 
     :global(.testimonials-one .owl-stage, .vehicle-category .owl-stage) {
         display: flex !important;
-    }
-
-    /* Hide topbar when header is scrolled */
-    :global(.main-header.scrolled) ~ * .topbar-one,
-    :global(.main-header.scrolled) + .topbar-one {
-        display: none !important;
-    }
-
-    /* Alternative selector for topbar hiding */
-    :global(.page-wrapper .main-header.scrolled) ~ .topbar-one,
-    :global(.page-wrapper .main-header.scrolled) + .topbar-one {
-        display: none !important;
     }
 
     /* Hide hero images on screens under 1600px */

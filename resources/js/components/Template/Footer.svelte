@@ -198,6 +198,12 @@
                                 >
                             </div>
                         </li>
+                        <li class="flex items-center gap-3 text-white/50">
+                            <i class="fa fa-clock" aria-hidden="true"></i>
+                            <span>
+                                {settings.company_working_hours || '24/7 Service Available'}
+                            </span>
+                        </li>
                     </ul>
                 </div>
             </div>
