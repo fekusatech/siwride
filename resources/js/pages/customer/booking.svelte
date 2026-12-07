@@ -315,6 +315,27 @@
         return 0; // Default to 0 instead of average if not loaded
     }
 
+    // Badges steer the choice: "Popular" on the one-step upgrade, "Best per person" on the cheapest seat.
+    let priced = $derived(
+        isPricingLoaded
+            ? filteredCategories
+                  .filter((cat) => getBasePrice(cat) > 0)
+                  .sort((a, b) => getBasePrice(a) - getBasePrice(b))
+            : [],
+    );
+    let popularId = $derived(priced.length >= 3 ? priced[1].id : null);
+    let bestPerPersonId = $derived.by(() => {
+        const withSeats = priced.filter((cat) => (cat.passenger_capacity ?? 0) > 1);
+        if (withSeats.length < 2) return null;
+        return withSeats.reduce((best, cat) =>
+            perPerson(cat) < perPerson(best) ? cat : best,
+        ).id;
+    });
+
+    function perPerson(category: VehicleCategory): number {
+        return getBasePrice(category) / (category.passenger_capacity || 1);
+    }
+
     // Default route info
     const routeInfo = {
         distance: '0 km',
@@ -907,6 +928,11 @@
                                             src={category.image_url}
                                             alt={category.title}
                                         />
+                                        {#if category.id === popularId}
+                                            <div class="vehicle-badge vehicle-badge--premium">Popular</div>
+                                        {:else if category.id === bestPerPersonId}
+                                            <div class="vehicle-badge vehicle-badge--eco">Best per person</div>
+                                        {/if}
                                         <!-- {#if category.vehicle_type === 'premium'}
                                             <div class="vehicle-badge vehicle-badge--premium">Premium</div>
                                         {:else if category.vehicle_type === 'special'}
@@ -1001,6 +1027,9 @@
                                             {/if}
                                             {#if isRoundTrip && isPricingLoaded && getBasePrice(category) > 0}
                                                 <span class="price-each-way">{formatRupiah(getBasePrice(category))} × 2</span>
+                                            {/if}
+                                            {#if isPricingLoaded && getBasePrice(category) > 0 && (category.passenger_capacity ?? 0) > 1}
+                                                <span class="price-each-way">≈ {formatRupiah(Math.ceil(perPerson(category) * (isRoundTrip ? 2 : 1) / 1000) * 1000)} / person</span>
                                             {/if}
                                         </div>
                                         <button

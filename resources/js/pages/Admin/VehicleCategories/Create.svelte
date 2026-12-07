@@ -15,6 +15,7 @@
         luggage_capacity: category?.luggage_capacity ?? '',
         base_price: category?.base_price ?? '',
         price_per_km: category?.price_per_km ?? '',
+        price_multiplier: category?.price_multiplier ?? '1.00',
         examples: category?.examples ?? '',
         description: category?.description ?? '',
         advantages: category?.advantages ?? [],
@@ -243,6 +244,34 @@
                                         class="text-danger small mt-1"
                                     >
                                         {form.errors.price_per_km}
+                                    </div>{/if}
+                            </div>
+                        </div>
+
+                        <!-- Price Multiplier -->
+                        <div class="col-md-6">
+                            <div class="mb-3">
+                                <label for="price_multiplier" class="form-label text-uppercase fs-12 fw-bold text-muted"
+                                    >Price Multiplier</label
+                                >
+                                <input
+                                    type="number"
+                                    id="price_multiplier"
+                                    class="form-control"
+                                    bind:value={form.price_multiplier}
+                                    disabled={form.processing}
+                                    min="0.5"
+                                    max="10"
+                                    step="0.05"
+                                    placeholder="e.g. 1.30"
+                                />
+                                <div class="form-text">
+                                    Price = standard route fare × this number. Standard car = 1.00; bigger vehicles must be higher.
+                                </div>
+                                {#if form.errors.price_multiplier}<div
+                                        class="text-danger small mt-1"
+                                    >
+                                        {form.errors.price_multiplier}
                                     </div>{/if}
                             </div>
                         </div>
