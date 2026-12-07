@@ -2340,7 +2340,8 @@
         .mobile-cta .search-btn { width: auto; padding: 0 20px; height: 48px; white-space: nowrap; }
     }
     @media (max-width: 575px) {
-        .trip-card__toggle { margin-left: 52px; }
+        .trip-card__heading { flex-basis: calc(100% - 52px); }
+        .trip-card__toggle { margin-left: 52px; padding: 6px 14px; }
         .trip-chip { padding: 5px 10px; font-size: 12px; }
         .vehicle-row { grid-template-columns: 96px minmax(0, 1fr) 22px; gap: 4px 12px; padding: 12px; }
         .vehicle-row__image { grid-row: span 2; }
