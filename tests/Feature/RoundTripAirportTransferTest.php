@@ -174,9 +174,9 @@ it('charges round-trip extras on both legs', function () {
 
     expect($returnTrip->extras)->toBe($data['extras'])
         ->and($parent->extras)->toBe($data['extras'])
-        ->and((float) $parent->price)->toBe(301100.0)
-        ->and((float) $returnTrip->price)->toBe(301100.0)
-        ->and((float) Order::sum('price'))->toBe(602200.0);
+        ->and((float) $parent->price)->toBe(302000.0)
+        ->and((float) $returnTrip->price)->toBe(302000.0)
+        ->and((float) Order::sum('price'))->toBe(604000.0);
 });
 
 it('fails round-trip validation when return_date is missing', function () {

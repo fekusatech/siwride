@@ -24,6 +24,7 @@ class VehicleCategory extends Model
         'advantages',
         'base_price',
         'price_per_km',
+        'price_multiplier',
         'examples',
         'image',
         'vehicle_type',
@@ -49,6 +50,7 @@ class VehicleCategory extends Model
             'advantages' => 'array',
             'base_price' => 'decimal:2',
             'price_per_km' => 'decimal:2',
+            'price_multiplier' => 'decimal:2',
             'passenger_capacity' => 'integer',
             'luggage_capacity' => 'integer',
         ];

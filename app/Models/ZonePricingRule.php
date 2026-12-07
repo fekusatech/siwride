@@ -47,22 +47,35 @@ class ZonePricingRule extends Model
     /**
      * Calculate the booking price for this zone pair.
      *
-     * Formula: max(minimum_price, base_price + distance_km × vehicle.price_per_km)
+     * Without a vehicle: max(minimum_price, base_price + distance_km × rule.price_per_km).
      *
-     * If a VehicleCategory is supplied its price_per_km is used as the per-km
-     * rate; otherwise the zone's own price_per_km is used as a fallback so that
-     * the method stays backward-compatible.
+     * With a vehicle, every category prices off one shared "standard" fare so the
+     * ladder always holds (a bigger vehicle can never cost the same as a smaller one):
+     * standard = max(minimum_price, base_price + distance_km × cheapest category price_per_km),
+     * price = charm-rounded(standard × vehicle.price_multiplier).
      */
     public function calculate(?VehicleCategory $vehicle = null, ?float $exactDistanceKm = null): float
     {
-        $perKm = $vehicle
-            ? (float) $vehicle->price_per_km
-            : (float) $this->price_per_km;
-
         $dist = $exactDistanceKm !== null ? $exactDistanceKm : (float) $this->distance_km;
 
-        $price = (float) $this->base_price + ($dist * $perKm);
+        if (! $vehicle) {
+            return max((float) $this->base_price + ($dist * (float) $this->price_per_km), (float) $this->minimum_price);
+        }
 
-        return max($price, (float) $this->minimum_price);
+        // ponytail: per-km comes from the cheapest category only; per-vehicle per-km rates are ignored in favour of price_multiplier.
+        $standardPerKm = once(fn (): float => (float) VehicleCategory::query()->min('price_per_km'));
+        $standard = max((float) $this->base_price + ($dist * $standardPerKm), (float) $this->minimum_price);
+
+        return self::charmRound($standard * (float) ($vehicle->price_multiplier ?? 1));
+    }
+
+    /**
+     * Round up to the next thousand, then drop a round ten-thousand by 1.000 (190.000 → 189.000).
+     */
+    public static function charmRound(float $price): float
+    {
+        $rounded = (int) ceil(round($price, 2) / 1000) * 1000;
+
+        return (float) ($rounded > 0 && $rounded % 10000 === 0 ? $rounded - 1000 : $rounded);
     }
 }
