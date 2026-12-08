@@ -6,9 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\Customer;
 use App\Services\RecaptchaService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -75,22 +77,29 @@ class CustomerAuthController extends Controller
      */
     public function sendResetLinkEmail(Request $request, RecaptchaService $recaptchaService)
     {
-        $recaptchaService->validate($request);
+        $native = $request->routeIs('api.customer.password.email');
+        if (! $native) {
+            $recaptchaService->validate($request);
+        }
 
-        $request->validate([
-            'email' => ['required', 'email'],
-        ]);
+        $request->validate(['email' => ['required', 'email', 'max:255']]);
+
+        if ($native) {
+            $key = 'customer-reset:'.hash('sha256', strtolower($request->string('email')->toString()));
+            abort_if(RateLimiter::tooManyAttempts($key, 2), 429, 'Please wait before requesting another reset link.');
+            RateLimiter::hit($key, 600);
+        }
 
         $customer = Customer::where('email', $request->email)->first();
 
         if (! $customer || is_null($customer->password)) {
-            return inertia()->location('/customer/forgot-password?status=not_found');
+            return $native ? response()->noContent() : inertia()->location('/customer/forgot-password?status=not_found');
         }
 
         $token = Str::random(64);
 
-        // Store the token in the password_reset_tokens table
-        \DB::table('password_reset_tokens')->updateOrInsert(
+        // Store the token in the dedicated customer password reset table.
+        \DB::table('customer_password_reset_tokens')->updateOrInsert(
             ['email' => $request->email],
             [
                 'token' => Hash::make($token),
@@ -112,6 +121,10 @@ class CustomerAuthController extends Controller
             $emailSent = true;
         } catch (\Exception $e) {
             \Log::error('Failed to send password reset email: '.$e->getMessage());
+        }
+
+        if ($native) {
+            return response()->noContent();
         }
 
         if ($emailSent) {
@@ -145,45 +158,33 @@ class CustomerAuthController extends Controller
     public function resetPassword(Request $request)
     {
         $request->validate([
-            'token' => ['required'],
+            'token' => ['required', 'string', 'max:128'],
             'email' => ['required', 'email'],
             'password' => ['required', 'confirmed', 'min:8'],
         ]);
 
-        $resetRecord = \DB::table('password_reset_tokens')
-            ->where('email', $request->email)
-            ->first();
-
-        if (! $resetRecord || ! Hash::check($request->token, $resetRecord->token)) {
-            throw ValidationException::withMessages([
-                'email' => ['The password reset token is invalid or has expired.'],
-            ]);
-        }
-
-        // Check if token is expired (60 minutes)
-        if (now()->diffInMinutes($resetRecord->created_at) > 60) {
-            \DB::table('password_reset_tokens')
+        \DB::transaction(function () use ($request): void {
+            $resetRecord = \DB::table('customer_password_reset_tokens')
                 ->where('email', $request->email)
-                ->delete();
+                ->lockForUpdate()
+                ->first();
 
-            throw ValidationException::withMessages([
-                'email' => ['The password reset token has expired. Please request a new one.'],
-            ]);
+            if (! $resetRecord || ! Hash::check($request->token, $resetRecord->token)
+                || Carbon::parse($resetRecord->created_at)->addHour()->isPast()) {
+                throw ValidationException::withMessages([
+                    'email' => ['The password reset token is invalid or has expired.'],
+                ]);
+            }
+
+            $customer = Customer::where('email', $request->email)->firstOrFail();
+            $customer->update(['password' => Hash::make($request->password)]);
+            $customer->tokens()->delete();
+            \DB::table('customer_password_reset_tokens')->where('email', $request->email)->delete();
+        });
+
+        if ($request->routeIs('api.customer.password.reset')) {
+            return response()->noContent();
         }
-
-        // Update the password
-        $customer = Customer::where('email', $request->email)->first();
-
-        if ($customer) {
-            $customer->update([
-                'password' => Hash::make($request->password),
-            ]);
-        }
-
-        // Delete the reset token
-        \DB::table('password_reset_tokens')
-            ->where('email', $request->email)
-            ->delete();
 
         return redirect()->route('customer.login')->with('status', 'Your password has been reset successfully. You can now log in.');
     }

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ActivityBookingController;
 use App\Http\Controllers\Api\AppVersionController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\Customer\AuthController as CustomerAuthController;
@@ -8,6 +9,8 @@ use App\Http\Controllers\Api\Customer\CatalogController as CustomerCatalogContro
 use App\Http\Controllers\Api\Customer\LocationController as CustomerLocationController;
 use App\Http\Controllers\Api\Customer\PriceEstimateController as CustomerPriceEstimateController;
 use App\Http\Controllers\Api\Customer\ProfileController as CustomerProfileController;
+use App\Http\Controllers\Api\Customer\PublicContentController;
+use App\Http\Controllers\Api\Customer\ServiceCatalogController;
 use App\Http\Controllers\Api\DriverController;
 use App\Http\Controllers\Api\EarningController;
 use App\Http\Controllers\Api\HelpController;
@@ -17,9 +20,16 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\TrackingController;
 use App\Http\Controllers\Api\UserController;
+use App\Http\Controllers\Auth\CustomerAuthController as CustomerPasswordController;
+use App\Http\Controllers\CustomerOrderController;
+use App\Http\Controllers\DriverServiceBookingController;
+use App\Http\Controllers\PublicPromoController;
+use App\Http\Controllers\RideSharingController;
 use App\Http\Controllers\WebhookController;
 use App\Http\Middleware\AdminMiddleware;
 use App\Http\Middleware\LogApiRequest;
+use App\Http\Middleware\PreventDuplicateCustomerBooking;
+use App\Models\Order;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -37,17 +47,55 @@ Route::prefix('v1')->group(function () {
         Route::middleware('throttle:60,1')->group(function () {
             Route::get('/catalog', CustomerCatalogController::class);
             Route::get('/locations', CustomerLocationController::class);
+            Route::get('/content', PublicContentController::class);
+            Route::get('/promos', [PublicPromoController::class, 'index'])->name('api.customer.promos');
         });
 
         Route::middleware('throttle:10,1')->group(function () {
             Route::post('/price-estimates', CustomerPriceEstimateController::class);
             Route::post('/bookings', [CustomerBookingController::class, 'store']);
+            Route::post('/bookings/native', [CustomerBookingController::class, 'store'])->middleware(PreventDuplicateCustomerBooking::class)->name('api.customer.services.transfer.store');
             Route::post('/bookings/track', [CustomerBookingController::class, 'track']);
             Route::post('/bookings/{bookingCode}/retry-payment', [CustomerBookingController::class, 'retryPayment']);
+            Route::post('/bookings/{bookingCode}/retry-native', [CustomerBookingController::class, 'retryPayment'])->name('api.customer.services.transfer.retry');
             Route::post('/bookings/{bookingCode}/cancel', [CustomerBookingController::class, 'cancel']);
+            Route::post('/bookings/{bookingCode}/ticket', [CustomerBookingController::class, 'ticket']);
 
             Route::post('/auth/register', [CustomerAuthController::class, 'register']);
             Route::post('/auth/login', [CustomerAuthController::class, 'login']);
+        });
+
+        Route::get('/tickets/{order}', function (Request $request, Order $order, CustomerOrderController $controller) {
+            $request->attributes->set('customer_booking', $order);
+
+            return $controller->downloadPdf($request);
+        })->middleware(['signed', 'throttle:10,1'])->name('api.customer.ticket.download');
+
+        Route::middleware('throttle:5,1')->group(function () {
+            Route::post('/auth/forgot-password', [CustomerPasswordController::class, 'sendResetLinkEmail'])->name('api.customer.password.email');
+            Route::post('/auth/reset-password', [CustomerPasswordController::class, 'resetPassword'])->name('api.customer.password.reset');
+        });
+
+        Route::prefix('services')->name('api.customer.services.')->group(function () {
+            Route::get('/payment-return', fn () => response()->noContent())->name('payment-return');
+
+            Route::middleware('throttle:60,1')->group(function () {
+                Route::get('/ride-sharing', [RideSharingController::class, 'index'])->name('ride-sharing.index');
+                Route::get('/{service}', [ServiceCatalogController::class, 'index'])
+                    ->whereIn('service', ['activities', 'driver-services', 'tours', 'hourly']);
+                Route::post('/{service}/{bookingCode}/status', [ServiceCatalogController::class, 'status'])
+                    ->whereIn('service', ['activities', 'driver-services', 'ride-sharing']);
+            });
+
+            Route::middleware('throttle:10,1')->group(function () {
+                Route::post('/ride-sharing/book', [RideSharingController::class, 'store'])->middleware(PreventDuplicateCustomerBooking::class)->name('ride-sharing.store');
+                Route::post('/activities/{slug}/quote', [ActivityBookingController::class, 'store'])->name('activities.quote');
+                Route::post('/activities/{slug}/book', [ActivityBookingController::class, 'store'])->middleware(PreventDuplicateCustomerBooking::class)->name('activities.store');
+                Route::post('/driver-services/{slug}/quote', [DriverServiceBookingController::class, 'store'])->name('driver-services.quote');
+                Route::post('/driver-services/{slug}/book', [DriverServiceBookingController::class, 'store'])->middleware(PreventDuplicateCustomerBooking::class)->name('driver-services.store');
+                Route::post('/activities/{bookingCode}/retry', [ActivityBookingController::class, 'retryNativePayment'])->name('activities.retry');
+                Route::post('/driver-services/{bookingCode}/retry', [DriverServiceBookingController::class, 'retryNativePayment'])->name('driver-services.retry');
+            });
         });
 
         Route::middleware('auth:sanctum-customer')->group(function () {

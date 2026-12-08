@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\ApiLog;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -18,13 +19,14 @@ class LogApiRequest
 
         try {
             $user = $request->user();
+            $isCustomerRequest = $request->is('api/v1/customer/*');
 
             ApiLog::create([
                 'method' => $request->method(),
                 'path' => $request->path(),
-                'request_headers' => json_encode($request->headers->all()),
-                'request_body' => json_encode($request->except(['password', 'token', 'current_password', 'new_password'])),
-                'response_body' => $response->getContent(),
+                'request_headers' => json_encode(Arr::except($request->headers->all(), ['authorization', 'cookie', 'idempotency-key'])),
+                'request_body' => $isCustomerRequest ? '{}' : json_encode($request->except(['password', 'password_confirmation', 'token', 'current_password', 'new_password'])),
+                'response_body' => $isCustomerRequest ? '{}' : $response->getContent(),
                 'status_code' => $response->getStatusCode(),
                 'user_id' => $user?->id,
                 'user_email' => $user?->email,

@@ -17,6 +17,8 @@ class BookingDraftRequest {
     required this.tripType,
     this.customerPhone,
     this.notes,
+    this.extraIds = const [],
+    this.expectedTotal,
     this.returnDate,
     this.returnTime,
   });
@@ -39,6 +41,8 @@ class BookingDraftRequest {
   final int passengers;
   final int vehicleCategoryId;
   final String? notes;
+  final List<String> extraIds;
+  final num? expectedTotal;
 
   /// `one_way` or `round_trip`.
   final String tripType;
@@ -63,6 +67,8 @@ class BookingDraftRequest {
       'vehicle_category_id': vehicleCategoryId,
       if (notes != null && notes!.isNotEmpty) 'notes': notes,
       'trip_type': tripType,
+      'extra_ids': extraIds,
+      if (expectedTotal != null) 'expected_total': expectedTotal,
       if (returnDate != null) 'return_date': returnDate,
       if (returnTime != null) 'return_time': returnTime,
     };

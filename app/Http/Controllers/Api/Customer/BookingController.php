@@ -7,14 +7,19 @@ use App\Http\Requests\Api\Customer\RetryBookingPaymentRequest;
 use App\Http\Requests\Api\Customer\StoreBookingRequest;
 use App\Http\Requests\Api\Customer\TrackBookingRequest;
 use App\Http\Resources\Api\Customer\BookingResource;
+use App\Http\Resources\Api\Customer\ServiceBookingResource;
 use App\Mail\PaymentReminderMail;
+use App\Models\ActivityBooking;
+use App\Models\DriverServiceBooking;
 use App\Models\Order;
 use App\Services\CustomerOrderPaymentService;
 use App\Services\CustomerTransferBookingService;
 use App\Services\OrderCancellationService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
 
 class BookingController extends Controller
 {
@@ -26,7 +31,23 @@ class BookingController extends Controller
 
     public function store(StoreBookingRequest $request): JsonResponse
     {
-        $order = $this->bookings->create($request->validated());
+        $data = $request->validated();
+        $customer = $request->user('sanctum-customer');
+        if ($customer !== null) {
+            abort_unless(strcasecmp($customer->email, $data['email']) === 0, 422, 'Use the email from your signed-in account.');
+        }
+        if ($customer !== null && $request->routeIs('api.customer.services.transfer.store')) {
+            $pending = $this->bookings->pending($customer, $data['pickup_address'], $data['dropoff_address'], $data['date'], (int) $data['vehicle_category_id']);
+            if ($pending !== null && ! $this->cancellations->autoCancelIfEligible($pending)) {
+                return response()->json([
+                    'message' => 'Continue your existing booking.',
+                    'data' => (new BookingResource($pending->load(['vehicleCategory', 'driver', 'linkedOrder.vehicleCategory'])))->resolve(),
+                    'payment_url' => $pending->payment_reference,
+                ], 201);
+            }
+        }
+
+        $order = $this->bookings->create($data);
         $paymentUrl = null;
 
         try {
@@ -58,6 +79,20 @@ class BookingController extends Controller
         );
 
         if (! $order) {
+            $code = strtoupper(trim($validated['booking_code']));
+            $email = trim($validated['email']);
+            $customer = Auth::guard('sanctum-customer')->user();
+            $booking = ActivityBooking::query()->with('activity')
+                ->where('booking_code', $code)->where('customer_email', $email)
+                ->when($customer !== null, fn ($query) => $query->where('customer_id', $customer->id))->first()
+                ?? DriverServiceBooking::query()->with(['driverService', 'assignedDriver'])
+                    ->where('booking_code', $code)->where('customer_email', $email)
+                    ->when($customer !== null, fn ($query) => $query->where('customer_id', $customer->id))->first();
+
+            if ($booking) {
+                return response()->json(['data' => (new ServiceBookingResource($booking))->resolve()]);
+            }
+
             return response()->json(['message' => 'Booking not found.'], 404);
         }
 
@@ -139,11 +174,32 @@ class BookingController extends Controller
         ]);
     }
 
+    public function ticket(RetryBookingPaymentRequest $request, string $bookingCode): JsonResponse
+    {
+        $order = $this->ownedOrder($bookingCode, $request->validated('email'));
+        abort_if($order === null, 404);
+
+        return response()->json(['data' => ['url' => URL::temporarySignedRoute(
+            'api.customer.ticket.download', now()->addMinutes(5), ['order' => $order->getKey()]
+        )]]);
+    }
+
     private function ownedOrder(string $bookingCode, string $email): ?Order
     {
+        $customer = Auth::guard('sanctum-customer')->user();
+        $code = strtoupper(trim($bookingCode));
+        [$primary, $return] = array_pad(explode('-', $code, 2), 2, null);
+
         return Order::query()
-            ->where('booking_code', strtoupper(trim($bookingCode)))
+            ->where(function ($orders) use ($code, $primary, $return): void {
+                $orders->where('booking_code', $code);
+                if ($return !== null) {
+                    $orders->orWhere(fn ($pair) => $pair->where('booking_code', $primary)
+                        ->whereHas('linkedOrder', fn ($linked) => $linked->where('booking_code', $return)));
+                }
+            })
             ->where('customer_email', trim($email))
+            ->when($customer !== null, fn ($query) => $query->where('customer_id', $customer->id))
             ->where('is_return_trip', false)
             ->first();
     }

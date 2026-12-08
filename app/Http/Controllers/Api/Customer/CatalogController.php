@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\Customer;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\Customer\VehicleCategoryResource;
 use App\Models\VehicleCategory;
+use App\Services\BookingExtras;
 use Illuminate\Http\JsonResponse;
 
 class CatalogController extends Controller
@@ -45,6 +46,7 @@ class CatalogController extends Controller
                         'web_url' => route('booking.tour'),
                     ],
                 ],
+                'extras' => app(BookingExtras::class)->available(),
                 'vehicles' => VehicleCategoryResource::collection($vehicles)->resolve(),
             ],
         ]);

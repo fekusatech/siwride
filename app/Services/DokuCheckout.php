@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ActivityBooking;
 use App\Models\DriverServiceBooking;
 use App\Models\Order;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use LogicException;
@@ -17,7 +18,7 @@ class DokuCheckout
     public function enabled(Order|ActivityBooking|DriverServiceBooking $booking): bool
     {
         return $booking->payment_method === 'DOKU Checkout'
-            || (! request()->is('api/*') && ! $booking->payment_reference && $this->configuration->active()['enabled'] === true);
+            || ((! request()->is('api/*') || request()->routeIs('api.customer.services.*.store', 'api.customer.services.*.retry')) && ! $booking->payment_reference && $this->configuration->active()['enabled'] === true);
     }
 
     public function create(Order|ActivityBooking|DriverServiceBooking $booking, string $amount, string $callbackUrl): string
@@ -26,6 +27,10 @@ class DokuCheckout
         if ($configuration['enabled'] !== true) {
             throw new LogicException('DOKU module is disabled.');
         }
+        if (! is_string($configuration['secret_key']) || blank($configuration['secret_key']) || blank($configuration['client_id'])) {
+            throw new LogicException('DOKU credentials are not configured.');
+        }
+
         if (! preg_match('/^\d+(\.\d{1,2})?$/D', $amount) || bccomp($amount, '0', 2) <= 0 || bccomp($amount, '999999999999', 2) > 0) {
             throw new LogicException('Invalid IDR payment amount.');
         }
@@ -41,20 +46,21 @@ class DokuCheckout
                 throw new LogicException('Booking is no longer awaiting payment.');
             }
             $existing = DB::table('doku_payments')->where('booking_type', $booking::class)->where('booking_id', $booking->getKey())->latest('id')->first();
-            if ($existing) {
+            if ($existing && $existing->status !== 'expired') {
                 return $existing;
             }
-            if ($locked->payment_reference) {
+            if ($locked->payment_reference && $existing === null) {
                 throw new LogicException('An existing payment must be reconciled before switching providers.');
             }
             app(DisplayCurrency::class)->capture($locked, $amount);
-            $locked->update(['payment_method' => 'DOKU Checkout']);
+            $locked->update(['payment_method' => 'DOKU Checkout', 'payment_reference' => null]);
             $id = DB::table('doku_payments')->insertGetId([
                 'invoice_number' => 'D'.strtoupper(substr(str_replace('-', '', (string) Str::uuid()), 0, 24)),
                 'booking_type' => $booking::class,
                 'booking_id' => $booking->getKey(),
                 'environment' => $configuration['environment'],
                 'client_id' => $configuration['client_id'],
+                'webhook_credential' => Crypt::encryptString($configuration['secret_key']),
                 'amount' => $amount,
                 'currency' => 'IDR',
                 'status' => 'creating',
@@ -95,7 +101,7 @@ class DokuCheckout
                 'payment' => ['payment_due_date' => 60],
                 'customer' => ['name' => $booking->customer_name, 'email' => $booking->customer_email],
                 'additional_info' => ['override_notification_url' => route('webhooks.doku')],
-            ])->json('response');
+            ], $configuration)->json('response');
             $url = $response['payment']['url'] ?? null;
             $host = is_string($url) ? parse_url($url, PHP_URL_HOST) : null;
             if (! is_string($url) || parse_url($url, PHP_URL_SCHEME) !== 'https' || ! is_string($host)

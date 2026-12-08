@@ -90,7 +90,7 @@
             : '',
         vehicle_type: vehicleCategory?.vehicle_type || '',
         notes: '',
-        extras: [] as { label: string; price: number }[],
+        extra_ids: [] as string[],
         create_account: false,
         password_confirmation: '',
         'g-recaptcha-response': '',
@@ -103,10 +103,7 @@
 
     // Sync extras into form
     $effect(() => {
-        form.extras = selectedExtras.map((id) => {
-            const extra = EXTRAS.find((e) => e.id === id);
-            return { label: extra?.label ?? id, price: extra?.price ?? 0 };
-        });
+        form.extra_ids = selectedExtras;
     });
 
     // Pre-fill from auth customer — auto-fill when logged in

@@ -22,9 +22,10 @@ Map<String, dynamic> _dataOf(Map<String, dynamic> response) {
 
 /// `data.vehicles` from `GET /customer/catalog`.
 class CustomerCatalog {
-  const CustomerCatalog({required this.vehicles});
+  const CustomerCatalog({required this.vehicles, this.extras = const []});
 
   final List<VehicleCategory> vehicles;
+  final List<Map<String, dynamic>> extras;
 }
 
 /// Everything a submitted booking returns: the created record and, when
@@ -56,7 +57,11 @@ class CustomerApiService {
         .cast<Map<String, dynamic>>()
         .map(VehicleCategory.fromJson)
         .toList();
-    return CustomerCatalog(vehicles: vehicles);
+    return CustomerCatalog(
+      vehicles: vehicles,
+      extras: (data['extras'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>(),
+    );
   }
 
   Future<List<LocationSuggestion>> searchLocations(String query) async {
@@ -90,8 +95,15 @@ class CustomerApiService {
     return PriceEstimate.fromJson(_dataOf(response));
   }
 
-  Future<BookingCreated> createBooking(BookingDraftRequest request) async {
-    final response = await _client.post('/customer/bookings', request.toJson());
+  Future<BookingCreated> createBooking(
+    BookingDraftRequest request, {
+    String? bookingKey,
+  }) async {
+    final response = await _client.post(
+      '/customer/bookings/native',
+      request.toJson(),
+      bookingKey,
+    );
     return BookingCreated(
       message: response['message'] as String? ?? 'Booking created.',
       booking: Booking.fromJson(_dataOf(response)),
@@ -114,7 +126,7 @@ class CustomerApiService {
     required String email,
   }) async {
     final response = await _client.post(
-      '/customer/bookings/$bookingCode/retry-payment',
+      '/customer/bookings/$bookingCode/retry-native',
       {'email': email},
     );
     final paymentUrl = _dataOf(response)['payment_url'];
@@ -122,6 +134,17 @@ class CustomerApiService {
       return paymentUrl;
     }
     throw ApiException('The server sent an unexpected response.');
+  }
+
+  Future<Uri> ticket({
+    required String bookingCode,
+    required String email,
+  }) async {
+    final response = await _client.post(
+      '/customer/bookings/$bookingCode/ticket',
+      {'email': email},
+    );
+    return Uri.parse(_dataOf(response)['url'] as String);
   }
 
   Future<Booking> cancelBooking({

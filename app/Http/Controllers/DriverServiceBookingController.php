@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\DriverService;
 use App\Models\DriverServiceBooking;
 use App\Models\Setting;
+use App\Services\CustomerBookingAccess;
 use App\Services\DisplayCurrency;
 use App\Services\DokuCheckout;
 use App\Services\PackTierService;
@@ -16,6 +17,7 @@ use GuzzleHttp\Client;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -60,6 +62,8 @@ class DriverServiceBookingController extends Controller
             'customer_email' => ['required', 'email'],
             'customer_phone' => ['nullable', 'string', 'max:30'],
             'notes' => ['nullable', 'string'],
+            'expected_total' => ['sometimes', 'numeric', 'min:0'],
+            'expected_dp' => ['sometimes', 'numeric', 'min:0'],
             'voucher_code' => ['nullable', 'string', 'max:20'],
             'create_account' => ['nullable', 'boolean'],
             'password' => ['nullable', 'string', 'min:8'],
@@ -69,34 +73,6 @@ class DriverServiceBookingController extends Controller
             throw ValidationException::withMessages([
                 'pax' => "Maximum {$service->max_pax} participants per booking.",
             ]);
-        }
-
-        $customer = Customer::where('email', $validated['customer_email'])->first();
-
-        if ($request->boolean('create_account') && $customer && $customer->password) {
-            throw ValidationException::withMessages([
-                'customer_email' => 'This email is already registered. Please log in to continue.',
-            ]);
-        }
-
-        $customerData = ['name' => $validated['customer_name'], 'phone' => $validated['customer_phone'] ?? null];
-
-        if ($request->boolean('create_account') && isset($validated['password'])) {
-            $customerData['password'] = Hash::make($validated['password']);
-        }
-
-        if ($customer) {
-            $updateData = ['name' => $customerData['name']];
-            if (isset($customerData['phone'])) {
-                $updateData['phone'] = $customerData['phone'];
-            }
-            if (! $customer->password && isset($customerData['password'])) {
-                $updateData['password'] = $customerData['password'];
-            }
-            $customer->update($updateData);
-        } else {
-            $customerData['email'] = $validated['customer_email'];
-            $customer = Customer::create($customerData);
         }
 
         $pricing = app(PackTierService::class)->priceForPax(
@@ -122,44 +98,97 @@ class DriverServiceBookingController extends Controller
 
         $totalAmount = round($subtotal - $discountAmount, 2);
         $dpPercent = (float) ($service->dp_percent ?? Setting::getValue('dp_percent_default', 30));
-        $dpAmount = round($totalAmount * ($dpPercent / 100), 2);
+        $dpAmount = min(floor($totalAmount), round($totalAmount * ($dpPercent / 100)));
         $remainingCash = round($totalAmount - $dpAmount, 2);
 
-        $booking = DriverServiceBooking::create([
-            'booking_code' => $this->generateUniqueBookingCode(),
-            'driver_service_id' => $service->id,
-            'customer_id' => $customer->id,
-            'booking_date' => $validated['booking_date'],
-            'pax' => $validated['pax'],
-            'price_per_pax' => $effectivePricePerPax,
-            'total_price' => $totalAmount,
-            'subtotal' => $subtotal,
-            'discount_amount' => $discountAmount,
-            'voucher_code' => $voucher?->code,
-            'total_amount' => $totalAmount,
-            'dp_percent' => $dpPercent,
-            'dp_amount' => $dpAmount,
-            'remaining_cash' => $remainingCash,
-            'customer_name' => $validated['customer_name'],
-            'customer_phone' => $validated['customer_phone'] ?? null,
-            'customer_email' => $validated['customer_email'],
-            'notes' => $validated['notes'] ?? null,
-            'status' => DriverServiceBooking::STATUS_PENDING,
-            'payment_status' => DriverServiceBooking::PAYMENT_PENDING,
-        ]);
+        if ($request->routeIs('api.customer.services.driver-services.quote')) {
+            return response()->json(['data' => [
+                'subtotal' => $subtotal,
+                'discount_amount' => $discountAmount,
+                'total_amount' => $totalAmount,
+                'dp_amount' => $dpAmount,
+                'remaining_cash' => $remainingCash,
+            ]]);
+        }
+
+        if ($dpAmount <= 0) {
+            throw ValidationException::withMessages(['voucher_code' => 'The amount due must be at least Rp1.']);
+        }
+
+        if ((isset($validated['expected_total']) && (float) $validated['expected_total'] !== $totalAmount)
+            || (isset($validated['expected_dp']) && (float) $validated['expected_dp'] !== $dpAmount)) {
+            throw ValidationException::withMessages(['expected_total' => 'The booking price changed. Review the updated quote before paying.']);
+        }
+
+        [$booking, $customer] = DB::transaction(function () use ($validated, $request, $service, $voucher, $subtotal, $discountAmount, $effectivePricePerPax, $totalAmount, $dpPercent, $dpAmount, $remainingCash): array {
+            $customer = Customer::where('email', $validated['customer_email'])->first();
+
+            if ($request->boolean('create_account') && $customer && $customer->password) {
+                throw ValidationException::withMessages([
+                    'customer_email' => 'This email is already registered. Please log in to continue.',
+                ]);
+            }
+
+            $customerData = ['name' => $validated['customer_name'], 'phone' => $validated['customer_phone'] ?? null];
+
+            if ($request->boolean('create_account') && isset($validated['password'])) {
+                $customerData['password'] = Hash::make($validated['password']);
+            }
+
+            if ($customer) {
+                $updateData = ['name' => $customerData['name']];
+                if (isset($customerData['phone'])) {
+                    $updateData['phone'] = $customerData['phone'];
+                }
+                if (! $customer->password && isset($customerData['password'])) {
+                    $updateData['password'] = $customerData['password'];
+                }
+                $customer->update($updateData);
+            } else {
+                $customerData['email'] = $validated['customer_email'];
+                $customer = Customer::create($customerData);
+            }
+
+            $booking = DriverServiceBooking::create([
+                'booking_code' => $this->generateUniqueBookingCode(),
+                'driver_service_id' => $service->id,
+                'customer_id' => $customer->id,
+                'booking_date' => $validated['booking_date'],
+                'pax' => $validated['pax'],
+                'price_per_pax' => $effectivePricePerPax,
+                'total_price' => $totalAmount,
+                'subtotal' => $subtotal,
+                'discount_amount' => $discountAmount,
+                'voucher_code' => $voucher?->code,
+                'total_amount' => $totalAmount,
+                'dp_percent' => $dpPercent,
+                'dp_amount' => $dpAmount,
+                'remaining_cash' => $remainingCash,
+                'customer_name' => $validated['customer_name'],
+                'customer_phone' => $validated['customer_phone'] ?? null,
+                'customer_email' => $validated['customer_email'],
+                'notes' => $validated['notes'] ?? null,
+                'status' => DriverServiceBooking::STATUS_PENDING,
+                'payment_status' => DriverServiceBooking::PAYMENT_PENDING,
+            ]);
+
+            if ($voucher !== null) {
+                app(VoucherService::class)->redeem(
+                    $voucher,
+                    $booking,
+                    $validated['customer_email'],
+                    $subtotal,
+                );
+            }
+
+            return [$booking, $customer];
+        });
 
         DriverReferralAttribution::attributeService($booking);
 
-        if ($voucher !== null) {
-            app(VoucherService::class)->redeem(
-                $voucher,
-                $booking,
-                $validated['customer_email'],
-                $subtotal,
-            );
-        }
+        app(CustomerBookingAccess::class)->grant($request, $booking);
 
-        if ($request->boolean('create_account')) {
+        if ($request->hasSession() && $request->boolean('create_account')) {
             Auth::guard('customer')->login($customer);
         }
 
@@ -175,18 +204,62 @@ class DriverServiceBookingController extends Controller
                 ]);
             }
 
+            if ($request->routeIs('api.customer.services.driver-services.store')) {
+                return response()->json(['data' => [
+                    'booking_code' => $booking->booking_code,
+                    'payment_url' => $paymentUrl,
+                    'payment_status' => $booking->payment_status,
+                ]], 201);
+            }
+
             return inertia()->location($paymentUrl);
         } catch (\Exception $e) {
+            if ($request->routeIs('api.customer.services.driver-services.store')) {
+                report($e);
+
+                return response()->json(['data' => [
+                    'booking_code' => $booking->booking_code,
+                    'payment_url' => null,
+                    'payment_status' => $booking->payment_status,
+                ]], 201);
+            }
+
             return redirect()->route('driver-services.show', $slug)
                 ->with('error', 'Failed to create payment: '.$e->getMessage());
+        }
+    }
+
+    public function retryNativePayment(Request $request, string $bookingCode): JsonResponse
+    {
+        $data = $request->validate(['email' => ['required', 'email', 'max:255']]);
+        $customer = $request->user('sanctum-customer');
+        $booking = DriverServiceBooking::query()->with('driverService')
+            ->where('booking_code', strtoupper($bookingCode))
+            ->where('customer_email', $data['email'])
+            ->when($customer !== null, fn ($query) => $query->where('customer_id', $customer->id))
+            ->firstOrFail();
+        abort_unless($booking->status === DriverServiceBooking::STATUS_PENDING
+            && $booking->payment_status === DriverServiceBooking::PAYMENT_PENDING && $booking->driverService !== null, 422);
+
+        try {
+            $url = $booking->payment_reference ?? $this->generateXenditPayment($booking, $booking->driverService);
+
+            return response()->json(['data' => ['payment_url' => $url]]);
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return response()->json(['message' => 'Payment is temporarily unavailable. Contact support if the problem persists.'], 503);
         }
     }
 
     private function generateXenditPayment(DriverServiceBooking $booking, DriverService $service): string
     {
         app(DisplayCurrency::class)->capture($booking, (string) $booking->dp_amount);
+        $appReturn = request()->routeIs('api.customer.services.driver-services.store', 'api.customer.services.driver-services.retry')
+            ? route('api.customer.services.payment-return') : null;
+
         if (app(DokuCheckout::class)->enabled($booking)) {
-            return app(DokuCheckout::class)->create($booking, (string) $booking->dp_amount, route('driver-services.booking.success', $booking->booking_code));
+            return app(DokuCheckout::class)->create($booking, (string) $booking->dp_amount, $appReturn ?? route('driver-services.booking.success', $booking->booking_code));
         }
 
         $xenditKey = Setting::getValue('xendit_secret_key') ?: config('services.xendit.secret_key');
@@ -210,8 +283,8 @@ class DriverServiceBookingController extends Controller
                 number_format((float) $booking->total_amount, 0, ',', '.'),
                 number_format((float) $booking->remaining_cash, 0, ',', '.'),
             ),
-            'success_redirect_url' => $successUrl,
-            'failure_redirect_url' => $failureUrl,
+            'success_redirect_url' => $appReturn ?? $successUrl,
+            'failure_redirect_url' => $appReturn ?? $failureUrl,
         ]);
 
         $result = $apiInstance->createInvoice($req);

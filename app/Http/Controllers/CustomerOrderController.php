@@ -8,13 +8,11 @@ use App\Models\Activity;
 use App\Models\ActivityBooking;
 use App\Models\Customer;
 use App\Models\Order;
-use App\Models\Setting;
 use App\Models\TourPackage;
 use App\Models\VehicleCategory;
-use App\Models\Zone;
-use App\Models\ZonePricingRule;
 use App\Services\CustomerOrderPaymentService;
-use App\Services\GeoService;
+use App\Services\CustomerTransferBookingService;
+use App\Services\CustomerTransferPricingService;
 use App\Services\OrderCancellationService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -145,7 +143,7 @@ class CustomerOrderController extends Controller
      * If the logged-in customer has a recent pending order for the same route,
      * redirect them to the booking detail / payment-waiting page instead.
      */
-    public function checkout(Request $request): Response|SymfonyResponse
+    public function checkout(Request $request, CustomerTransferBookingService $bookings): Response|SymfonyResponse
     {
         $vehicleCategoryId = $request->input('vehicle_category_id');
         $vehicleCategory = null;
@@ -154,26 +152,17 @@ class CustomerOrderController extends Controller
             $vehicleCategory = VehicleCategory::find($vehicleCategoryId);
         }
 
-        // Check if logged-in customer has a pending unpaid order matching this booking
         $customer = Auth::guard('customer')->user();
-        if ($customer) {
-            $pickup = $request->input('pickup', '');
-            $dropoff = $request->input('dropoff', '');
-            $date = $request->input('date', '');
-
-            $pendingOrder = Order::where('customer_id', $customer->id)
-                ->where('status', 'pending')
-                ->where('payment_status', 'pending')
-                ->when($pickup, fn ($q) => $q->where('pickup_address', 'LIKE', '%'.$pickup.'%'))
-                ->when($dropoff, fn ($q) => $q->where('dropoff_address', 'LIKE', '%'.$dropoff.'%'))
-                ->when($date, fn ($q) => $q->whereDate('date', $date))
-                ->when($vehicleCategoryId, fn ($q) => $q->where('vehicle_category_id', $vehicleCategoryId))
-                ->where('created_at', '>=', now()->subHours(24))
-                ->latest()
-                ->first();
-
-            if ($pendingOrder) {
-                return redirect()->route('booking.show', $pendingOrder->booking_code);
+        if ($customer !== null) {
+            $pendingOrder = $bookings->pending(
+                $customer,
+                $request->string('pickup')->toString(),
+                $request->string('dropoff')->toString(),
+                $request->string('date')->toString(),
+                $vehicleCategory?->id,
+            );
+            if ($pendingOrder !== null) {
+                return to_route('booking.show', $pendingOrder->booking_code);
             }
         }
 
@@ -203,7 +192,7 @@ class CustomerOrderController extends Controller
     public function paymentSuccess(Request $request): Response
     {
         $bookingCode = $request->input('code', '');
-        $order = Order::with(['vehicleCategory'])->where('booking_code', $bookingCode)->first();
+        $order = $request->attributes->get('customer_booking')->load('vehicleCategory');
 
         return Inertia::render('customer/payment-success', [
             'booking_code' => $bookingCode,
@@ -237,7 +226,7 @@ class CustomerOrderController extends Controller
      * Returns the computed price per vehicle category so the booking page
      * can display live prices before the customer submits the form.
      */
-    public function estimatePrice(Request $request): JsonResponse
+    public function estimatePrice(Request $request, CustomerTransferPricingService $pricing): JsonResponse
     {
         $validated = $request->validate([
             'pickup_latitude' => ['required', 'numeric'],
@@ -246,53 +235,24 @@ class CustomerOrderController extends Controller
             'dropoff_longitude' => ['required', 'numeric'],
         ]);
 
-        $pickupZone = Zone::findContainingPoint((float) $validated['pickup_latitude'], (float) $validated['pickup_longitude']);
-        $dropoffZone = Zone::findContainingPoint((float) $validated['dropoff_latitude'], (float) $validated['dropoff_longitude']);
-
-        if (! $pickupZone) {
-            return response()->json(['error' => 'The pickup address is outside our service area.'], 422);
-        }
-        if (! $dropoffZone) {
-            return response()->json(['error' => 'The dropoff address is outside our service area.'], 422);
-        }
-
-        $pricingRule = ZonePricingRule::active()
-            ->where('pickup_zone_id', $pickupZone->id)
-            ->where('dropoff_zone_id', $dropoffZone->id)
-            ->first();
-
-        if (! $pricingRule) {
-            return response()->json(['error' => 'The selected route is outside our service area.'], 422);
+        try {
+            $estimate = $pricing->estimate(
+                (float) $validated['pickup_latitude'],
+                (float) $validated['pickup_longitude'],
+                (float) $validated['dropoff_latitude'],
+                (float) $validated['dropoff_longitude'],
+                pricePrecision: 0,
+            );
+        } catch (ValidationException $exception) {
+            return response()->json(['error' => $exception->getMessage()], 422);
         }
 
-        $categories = VehicleCategory::all();
-
-        $exactDistance = GeoService::roadDistanceKm(
-            (float) $validated['pickup_latitude'],
-            (float) $validated['pickup_longitude'],
-            (float) $validated['dropoff_latitude'],
-            (float) $validated['dropoff_longitude'],
-        );
-
-        $prices = $categories->map(function (VehicleCategory $category) use ($pricingRule, $exactDistance): array {
-            $estPrice = (int) round($pricingRule->calculate($category, $exactDistance));
-
-            return [
-                'id' => $category->id,
-                'estimated_price' => $estPrice,
-                'price_per_km' => (float) $category->price_per_km,
-            ];
-        });
-
-        return response()->json([
-            'pickup_zone' => $pickupZone?->name,
-            'dropoff_zone' => $dropoffZone?->name,
-            'distance_km' => $exactDistance,
-            // ponytail: flat 30km/h average-speed heuristic, no real routing/traffic data.
-            // Upgrade path: a real routing API's duration estimate if precision matters later.
-            'duration_minutes' => (int) round($exactDistance / 30 * 60),
-            'prices' => $prices,
+        $estimate['prices'] = $estimate['prices']->map(fn (array $price): array => [
+            ...$price,
+            'estimated_price' => (int) $price['estimated_price'],
         ]);
+
+        return response()->json($estimate);
     }
 
     /**
@@ -331,11 +291,16 @@ class CustomerOrderController extends Controller
             'query' => ['required', 'string', 'min:2'],
         ]);
 
-        $query = $validated['query'];
+        $customer = $request->user('customer');
+        if ($customer === null) {
+            return response()->json(['orders' => []]);
+        }
 
+        $query = $validated['query'];
         $orders = Order::with(['customer', 'driver'])
-            ->where('booking_code', 'like', "%{$query}%")
-            ->orWhere('order_number', 'like', "%{$query}%")
+            ->where('customer_id', $customer->id)
+            ->where(fn ($orders) => $orders->where('booking_code', 'like', "%{$query}%")
+                ->orWhere('order_number', 'like', "%{$query}%"))
             ->limit(5)
             ->get();
 
@@ -370,6 +335,8 @@ class CustomerOrderController extends Controller
             return response()->json(['message' => 'Booking not found'], 404);
         }
 
+        abort_unless(app(CustomerBookingAccess::class)->allows($request, $order), 403);
+
         return response()->json([
             'order' => [
                 'booking_code' => $order->booking_code,
@@ -387,7 +354,7 @@ class CustomerOrderController extends Controller
     /**
      * Store a new customer order (from checkout page).
      */
-    public function store(StoreCustomerOrderRequest $request): SymfonyResponse
+    public function store(StoreCustomerOrderRequest $request, CustomerTransferPricingService $pricing, BookingExtras $bookingExtras): SymfonyResponse
     {
         $validated = $request->validated();
 
@@ -434,58 +401,23 @@ class CustomerOrderController extends Controller
         // Generate order number (ORD + timestamp + random)
         $orderNumber = 'ORD'.date('Ymd').strtoupper(Str::random(4));
 
-        // Resolve vehicle category
-        $vehicleCategory = null;
-        if (! empty($validated['vehicle_category_id'])) {
-            $vehicleCategory = VehicleCategory::find($validated['vehicle_category_id']);
-        }
+        $vehicleCategory = VehicleCategory::findOrFail($validated['vehicle_category_id']);
+        $estimate = $pricing->estimate(
+            (float) $validated['pickup_latitude'],
+            (float) $validated['pickup_longitude'],
+            (float) $validated['dropoff_latitude'],
+            (float) $validated['dropoff_longitude'],
+            (int) $validated['passengers'],
+        );
+        $basePrice = $pricing->priceForVehicle($estimate, $vehicleCategory->id);
+        $exactDistance = $estimate['distance_km'];
+        $extras = $bookingExtras->resolve($validated['extra_ids'] ?? []);
+        $extrasTotal = array_sum(array_column($extras, 'price'));
 
-        // ── Calculate base price for one leg ────────────────────────────────
-        $basePrice = 0.0;
-        $exactDistance = null;
-
-        if ($vehicleCategory) {
-            $pickupLat = isset($validated['pickup_latitude']) ? (float) $validated['pickup_latitude'] : null;
-            $pickupLng = isset($validated['pickup_longitude']) ? (float) $validated['pickup_longitude'] : null;
-            $dropoffLat = isset($validated['dropoff_latitude']) ? (float) $validated['dropoff_latitude'] : null;
-            $dropoffLng = isset($validated['dropoff_longitude']) ? (float) $validated['dropoff_longitude'] : null;
-
-            if ($pickupLat && $pickupLng && $dropoffLat && $dropoffLng) {
-                $pickupZone = Zone::findContainingPoint($pickupLat, $pickupLng);
-                $dropoffZone = Zone::findContainingPoint($dropoffLat, $dropoffLng);
-
-                if (! $pickupZone) {
-                    throw ValidationException::withMessages(['pickup_address' => 'The pickup address is outside our service area.']);
-                }
-                if (! $dropoffZone) {
-                    throw ValidationException::withMessages(['dropoff_address' => 'The dropoff address is outside our service area.']);
-                }
-
-                $pricingRule = ZonePricingRule::active()
-                    ->where('pickup_zone_id', $pickupZone->id)
-                    ->where('dropoff_zone_id', $dropoffZone->id)
-                    ->first();
-
-                if (! $pricingRule) {
-                    throw ValidationException::withMessages(['pickup_address' => 'The selected route is outside our service area.']);
-                }
-
-                $exactDistance = GeoService::roadDistanceKm($pickupLat, $pickupLng, $dropoffLat, $dropoffLng);
-                $basePrice = $pricingRule->calculate($vehicleCategory, $exactDistance);
-            }
-        }
-
-        $extrasTotal = 0.0;
-        $extras = $validated['extras'] ?? [];
-        foreach ($extras as $extra) {
-            $extrasTotal += (float) ($extra['price'] ?? 0);
-        }
-
-        $tripType = $validated['trip_type'] ?? 'one_way';
         $isRoundTrip = $tripType === 'round_trip';
 
         // One-way total (outbound leg)
-        $oneLegTotal = $basePrice + $extrasTotal;
+        $oneLegTotal = round($basePrice + $extrasTotal);
         // Grand total — round-trip doubles both the base price and the extras
         $totalPrice = $isRoundTrip ? ($basePrice * 2 + $extrasTotal * 2) : $oneLegTotal;
 
@@ -558,6 +490,8 @@ class CustomerOrderController extends Controller
             $order->update(['linked_order_id' => $returnOrder->id]);
         }
 
+        app(CustomerBookingAccess::class)->grant($request, $order);
+
         // Auto-login customer if they just created an account
         if ($request->boolean('create_account')) {
             Auth::guard('customer')->login($customer);
@@ -597,6 +531,7 @@ class CustomerOrderController extends Controller
         $bookingCode = $request->query('code', '');
 
         $order = Order::with('customer')->where('booking_code', $bookingCode)->first();
+        abort_if($order && ! app(CustomerBookingAccess::class)->allows($request, $order), 403);
 
         return Inertia::render('customer/booking-success', [
             'booking_code' => $bookingCode,
@@ -616,15 +551,9 @@ class CustomerOrderController extends Controller
     /**
      * Cancel an order (customer initiated).
      */
-    public function cancelOrder(Request $request, $bookingCode): JsonResponse
+    public function cancelOrder(Request $request): JsonResponse
     {
-        $baseCode = explode('-', $bookingCode)[0];
-        $order = Order::where('booking_code', $baseCode)->firstOrFail();
-
-        // Verify the user is the order owner (if authenticated) or it's a guest order
-        if ($request->user('customer') && $order->customer_id !== $request->user('customer')->id) {
-            return response()->json(['message' => 'Unauthorized'], 403);
-        }
+        $order = $request->attributes->get('customer_booking');
 
         $cancellationService = new OrderCancellationService;
 
@@ -655,13 +584,10 @@ class CustomerOrderController extends Controller
     /**
      * Retry payment for a pending order that failed to generate a Xendit invoice.
      */
-    public function retryPayment(string $bookingCode): JsonResponse
+    public function retryPayment(Request $request): JsonResponse
     {
-        $baseCode = explode('-', $bookingCode)[0];
-        $order = Order::where('booking_code', $baseCode)
-            ->where('status', 'pending')
-            ->where('payment_status', 'pending')
-            ->firstOrFail();
+        $order = $request->attributes->get('customer_booking');
+        abort_unless($order->status === 'pending' && $order->payment_status === 'pending', 404);
 
         try {
             $redirectUrl = $this->payments->createInvoice($order);
@@ -677,28 +603,16 @@ class CustomerOrderController extends Controller
     /**
      * Display customer booking details.
      */
-    public function show($bookingCode): Response|SymfonyResponse
+    public function show(Request $request, string $bookingCode): Response|SymfonyResponse
     {
-        // Try full code first, then base code (for compound round-trip URLs)
-        $baseCode = explode('-', $bookingCode)[0];
-
-        // Check if this is an activity booking first (try full code, then base)
-        $activityBooking = ActivityBooking::with('activity')
-            ->where('booking_code', $bookingCode)
-            ->orWhere('booking_code', $baseCode)
-            ->first();
-
-        if ($activityBooking) {
+        $order = $request->attributes->get('customer_booking');
+        if ($order instanceof ActivityBooking) {
             return Inertia::render('customer/activity-booking-detail', [
-                'booking' => $activityBooking,
+                'booking' => $order->load('activity'),
             ]);
         }
 
-        // Otherwise, find the order (try full code, then base)
-        $order = Order::with(['customer', 'driver', 'vehicleCategory', 'linkedOrder.driver', 'linkedOrder.vehicleCategory'])
-            ->where('booking_code', $bookingCode)
-            ->orWhere('booking_code', $baseCode)
-            ->firstOrFail();
+        $order->load('linkedOrder');
 
         // If accessed the return trip directly, redirect to the parent outbound trip instead
         if ($order->is_return_trip && $order->linkedOrder) {
@@ -735,13 +649,9 @@ class CustomerOrderController extends Controller
     /**
      * Download booking ticket as PDF.
      */
-    public function downloadPdf(string $bookingCode)
+    public function downloadPdf(Request $request): SymfonyResponse
     {
-        $baseCode = explode('-', $bookingCode)[0];
-
-        $order = Order::with(['vehicleCategory', 'linkedOrder.vehicleCategory'])
-            ->where('booking_code', $baseCode)
-            ->firstOrFail();
+        $order = $request->attributes->get('customer_booking')->load(['vehicleCategory', 'linkedOrder.vehicleCategory']);
 
         $pdf = Pdf::loadView('emails.booking-ticket-pdf', [
             'order' => $order,

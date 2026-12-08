@@ -8,13 +8,16 @@ use App\Models\RideSharingCity;
 use App\Models\RideSharingRoute;
 use App\Models\RideSharingSchedule;
 use App\Models\Setting;
+use App\Services\CustomerBookingAccess;
 use App\Services\DisplayCurrency;
 use App\Services\DokuCheckout;
 use Carbon\Carbon;
 use GuzzleHttp\Client;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -29,7 +32,7 @@ class RideSharingController extends Controller
     /**
      * Show the Ride Sharing booking page, and fetch available routes if from/to are specified.
      */
-    public function index(Request $request): Response
+    public function index(Request $request): Response|JsonResponse
     {
         $locations = RideSharingCity::orderBy('name')->get(['id', 'name', 'address']);
 
@@ -37,6 +40,13 @@ class RideSharingController extends Controller
         $dropoff_id = $request->query('dropoff_location_id');
 
         $availableRoutes = [];
+
+        $date = $request->query('date');
+        $reservedSeats = $date && $pickup_id && $dropoff_id
+            ? Order::query()->whereNotNull('rs_schedule_id')->whereDate('date', $date)
+                ->whereNotIn('status', ['cancelled'])->selectRaw('rs_schedule_id, sum(passengers) as seats')
+                ->groupBy('rs_schedule_id')->pluck('seats', 'rs_schedule_id')
+            : collect();
 
         if ($pickup_id && $dropoff_id && $pickup_id != $dropoff_id) {
             $availableRoutes = RideSharingRoute::where('is_active', true)
@@ -67,7 +77,7 @@ class RideSharingController extends Controller
                         return $s->prices->isNotEmpty();
                     })->isNotEmpty();
                 })
-                ->map(function ($route) use ($pickup_id, $dropoff_id) {
+                ->map(function ($route) use ($pickup_id, $dropoff_id, $reservedSeats) {
 
                     // Sort schedules in PHP since it's a JSON column mapping
                     $sortedSchedules = $route->schedules->filter(function ($schedule) {
@@ -75,7 +85,7 @@ class RideSharingController extends Controller
                         return $schedule->prices->isNotEmpty();
                     })->sortBy(function ($schedule) use ($pickup_id) {
                         return $schedule->departure_times[$pickup_id] ?? '23:59';
-                    })->values()->map(function ($schedule) use ($pickup_id, $dropoff_id) {
+                    })->values()->map(function ($schedule) use ($pickup_id, $dropoff_id, $reservedSeats) {
                         $pickupTime = $schedule->departure_times[$pickup_id] ?? null;
                         $dropoffTime = $schedule->departure_times[$dropoff_id] ?? null;
 
@@ -96,6 +106,7 @@ class RideSharingController extends Controller
                         $schedule->specific_departure_time = $pickupTime;
                         $schedule->specific_arrival_time = $dropoffTime;
                         $schedule->estimated_minutes = $estimatedMinutes;
+                        $schedule->quota = max(0, $schedule->quota - (int) $reservedSeats->get($schedule->id, 0));
                         $schedule->price = $priceObj->price; // Set price directly on schedule
 
                         return $schedule;
@@ -108,6 +119,10 @@ class RideSharingController extends Controller
                     ];
                 })
                 ->values();
+        }
+
+        if ($request->routeIs('api.customer.services.ride-sharing.index')) {
+            return response()->json(['data' => ['locations' => $locations, 'routes' => $availableRoutes]]);
         }
 
         return Inertia::render('RideSharing/Index', [
@@ -180,6 +195,7 @@ class RideSharingController extends Controller
             'dropoff_location_id' => 'required|exists:rs_cities,id',
             'date' => 'required|date',
             'passengers' => 'required|integer|min:1',
+            'expected_total' => 'sometimes|numeric|min:0',
 
             // Customer Details
             'customer_name' => 'required|string|max:255',
@@ -203,8 +219,22 @@ class RideSharingController extends Controller
             throw ValidationException::withMessages(['rs_schedule_id' => 'Price configuration is missing for this schedule.']);
         }
 
+        $departureDate = Carbon::parse($validated['date']);
+        $pickupSequence = $route->paths->firstWhere('city_id', $pickup->id)?->sequence;
+        $dropoffSequence = $route->paths->firstWhere('city_id', $dropoff->id)?->sequence;
+        if (! $route->is_active || ! $schedule->is_active || (int) $schedule->route_id !== $route->id
+            || ! $priceObj->is_active || $departureDate->isBefore(today())
+            || ! in_array($departureDate->englishDayOfWeek, $schedule->days ?? [], true)
+            || $pickupSequence === null || $dropoffSequence === null || $pickupSequence >= $dropoffSequence) {
+            throw ValidationException::withMessages(['rs_schedule_id' => 'The selected schedule is no longer available.']);
+        }
+
         $basePrice = $priceObj->price;
         $totalPrice = $basePrice * $validated['passengers'];
+
+        if (isset($validated['expected_total']) && (float) $validated['expected_total'] !== (float) $totalPrice) {
+            throw ValidationException::withMessages(['expected_total' => 'The schedule price changed. Search for schedules again before paying.']);
+        }
 
         $customer = Auth::guard('customer')->user();
         if (! $customer) {
@@ -244,37 +274,57 @@ class RideSharingController extends Controller
         $dropoffAddress = $dropoff->name.' - '.($validated['dropoff_detail'] ?? $dropoff->address);
         $time = $schedule->departure_times[$pickup->id] ?? '00:00';
 
-        $order = Order::create([
-            'booking_code' => $bookingCode,
-            'order_number' => $orderNumber,
-            'customer_id' => $customer->id,
-            'customer_name' => $validated['customer_name'],
-            'customer_phone' => $validated['customer_phone'] ?? null,
-            'customer_email' => $validated['email'],
-            'date' => $validated['date'],
-            'time' => $time,
-            'pickup_address' => $pickupAddress,
-            'pickup_latitude' => null,
-            'pickup_longitude' => null,
-            'dropoff_address' => $dropoffAddress,
-            'dropoff_latitude' => null,
-            'dropoff_longitude' => null,
-            'passengers' => $validated['passengers'],
-            'notes' => $validated['notes'] ?? null,
-            'vehicle_category_id' => $schedule->vehicle_category_id,
-            'price' => $totalPrice,
-            'status' => 'pending',
-            'is_shared' => false,
-            'trip_type' => 'sharing_ride',
-            'is_return_trip' => false,
-        ]);
+        $order = DB::transaction(function () use ($schedule, $validated, $bookingCode, $orderNumber, $customer, $time, $pickupAddress, $dropoffAddress, $totalPrice): Order {
+            $lockedSchedule = RideSharingSchedule::query()->lockForUpdate()->findOrFail($schedule->id);
+            $reserved = Order::query()->where('rs_schedule_id', $lockedSchedule->id)->whereDate('date', $validated['date'])
+                ->whereNotIn('status', ['cancelled'])->sum('passengers');
+            if (! $lockedSchedule->is_active || $reserved + $validated['passengers'] > $lockedSchedule->quota) {
+                throw ValidationException::withMessages(['passengers' => 'There are not enough seats left for this schedule.']);
+            }
 
-        if ($request->boolean('create_account')) {
+            return Order::create([
+                'booking_code' => $bookingCode,
+                'order_number' => $orderNumber,
+                'customer_id' => $customer->id,
+                'rs_schedule_id' => $schedule->id,
+                'customer_name' => $validated['customer_name'],
+                'customer_phone' => $validated['customer_phone'] ?? null,
+                'customer_email' => $validated['email'],
+                'date' => $validated['date'],
+                'time' => $time,
+                'pickup_address' => $pickupAddress,
+                'pickup_latitude' => null,
+                'pickup_longitude' => null,
+                'dropoff_address' => $dropoffAddress,
+                'dropoff_latitude' => null,
+                'dropoff_longitude' => null,
+                'passengers' => $validated['passengers'],
+                'notes' => $validated['notes'] ?? null,
+                'vehicle_category_id' => $schedule->vehicle_category_id,
+                'price' => $totalPrice,
+                'status' => 'pending',
+                'is_shared' => false,
+                'trip_type' => 'sharing_ride',
+                'is_return_trip' => false,
+            ]);
+        }, attempts: 3);
+
+        app(CustomerBookingAccess::class)->grant($request, $order);
+
+        if ($request->hasSession() && $request->boolean('create_account')) {
             Auth::guard('customer')->login($customer);
         }
 
         try {
             $redirectUrl = $this->generateXenditPayment($order);
+
+            if ($request->routeIs('api.customer.services.ride-sharing.store')) {
+                return response()->json(['data' => [
+                    'booking_code' => $order->booking_code,
+                    'payment_url' => $redirectUrl,
+                    'payment_status' => $order->payment_status,
+                ]], 201);
+            }
 
             if (str_starts_with($redirectUrl, 'http') && ! str_starts_with($redirectUrl, url('/'))) {
                 return inertia()->location($redirectUrl);
@@ -282,6 +332,16 @@ class RideSharingController extends Controller
 
             return redirect($redirectUrl);
         } catch (\Exception $e) {
+            if ($request->routeIs('api.customer.services.ride-sharing.store')) {
+                report($e);
+
+                return response()->json(['data' => [
+                    'booking_code' => $order->booking_code,
+                    'payment_url' => null,
+                    'payment_status' => $order->payment_status,
+                ]], 201);
+            }
+
             return redirect()->route('booking.show', $order->booking_code)
                 ->with('error', 'Failed to create payment invoice: '.$e->getMessage());
         }
@@ -290,8 +350,11 @@ class RideSharingController extends Controller
     private function generateXenditPayment(Order $order): string
     {
         app(DisplayCurrency::class)->capture($order, (string) $order->price);
+        $appReturn = request()->routeIs('api.customer.services.ride-sharing.store')
+            ? route('api.customer.services.payment-return') : null;
+
         if (app(DokuCheckout::class)->enabled($order)) {
-            return app(DokuCheckout::class)->create($order, (string) $order->price, route('booking.show', $order->booking_code));
+            return app(DokuCheckout::class)->create($order, (string) $order->price, $appReturn ?? route('booking.show', $order->booking_code));
         }
 
         $xenditKey = Setting::getValue('xendit_secret_key') ?: config('services.xendit.secret_key');
@@ -314,8 +377,8 @@ class RideSharingController extends Controller
             'amount' => $invoiceAmount,
             'payer_email' => $order->customer_email,
             'description' => 'Payment for Ride Sharing Booking '.$order->booking_code,
-            'success_redirect_url' => $successUrl,
-            'failure_redirect_url' => $failureUrl,
+            'success_redirect_url' => $appReturn ?? $successUrl,
+            'failure_redirect_url' => $appReturn ?? $failureUrl,
         ]);
 
         $result = $apiInstance->createInvoice($req);

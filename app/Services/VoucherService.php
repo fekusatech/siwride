@@ -111,6 +111,18 @@ class VoucherService
                 ]);
             }
 
+            if ($voucher->usage_limit_per_user !== null) {
+                $count = $voucher->redemptions()
+                    ->where('email', $email)
+                    ->lockForUpdate()
+                    ->get(['id'])
+                    ->count();
+
+                if ($count >= $voucher->usage_limit_per_user) {
+                    throw ValidationException::withMessages(['voucher_code' => 'Voucher sudah mencapai batas pemakaian untuk email ini.']);
+                }
+            }
+
             return VoucherRedemption::create([
                 'voucher_id' => $voucher->id,
                 'booking_id' => $booking->id,

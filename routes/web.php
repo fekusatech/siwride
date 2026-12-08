@@ -144,6 +144,7 @@ use App\Http\Controllers\Admin\ZoneController;
 use App\Http\Controllers\Admin\ZonePricingRuleController;
 use App\Http\Controllers\Auth\CustomerAuthController;
 use App\Http\Controllers\CatalogController;
+use App\Http\Controllers\CustomerBookingAccessController;
 use App\Http\Controllers\CustomerOrderController;
 
 Route::get('/c/{booking_code}', [PublicClaimController::class, 'show'])->name('orders.claim.show');
@@ -191,6 +192,7 @@ use App\Http\Controllers\Admin\VoucherController;
 use App\Http\Controllers\CurrencyController;
 use App\Http\Controllers\CustomerProfileController;
 use App\Http\Middleware\AdminMiddleware;
+use App\Http\Middleware\AuthorizeCustomerBooking;
 
 Route::middleware('auth:customer')->group(function () {
     Route::get('/customer/profile', [CustomerProfileController::class, 'index'])->name('customer.profile');
@@ -203,15 +205,15 @@ Route::get('/locations/geocode', [LocationSearchController::class, 'geocode'])->
 Route::get('/activities/{slug}', [ActivityBookingController::class, 'show'])->name('activities.show');
 Route::post('/activities/{slug}/book', [ActivityBookingController::class, 'store'])->name('activities.book');
 Route::post('/activities/{slug}/validate-voucher', [ActivityBookingController::class, 'validateVoucher'])->name('activities.validate-voucher');
-Route::get('/activities/{bookingCode}/booking-success', [ActivityBookingController::class, 'success'])->name('activities.booking.success');
-Route::get('/activities/booking/{bookingCode}', [ActivityBookingController::class, 'bookingDetail'])->name('activities.booking.detail');
+Route::get('/activities/{bookingCode}/booking-success', [ActivityBookingController::class, 'success'])->middleware(AuthorizeCustomerBooking::class.':activity')->name('activities.booking.success');
+Route::get('/activities/booking/{bookingCode}', [ActivityBookingController::class, 'bookingDetail'])->middleware(AuthorizeCustomerBooking::class.':activity')->name('activities.booking.detail');
 
 Route::get('/driver-services', [DriverServiceListController::class, 'index'])->name('driver-services.index');
 Route::get('/services/{slug}', [DriverServiceBookingController::class, 'show'])->name('driver-services.show');
 Route::post('/services/{slug}/book', [DriverServiceBookingController::class, 'store'])->name('driver-services.book');
 Route::post('/services/{slug}/validate-voucher', [DriverServiceBookingController::class, 'validateVoucher'])->middleware('throttle:10,1')->name('driver-services.validate-voucher');
-Route::get('/services/{bookingCode}/booking-success', [DriverServiceBookingController::class, 'success'])->name('driver-services.booking.success');
-Route::get('/services/{bookingCode}/booking-detail', [DriverServiceBookingController::class, 'detail'])->name('driver-services.booking.detail');
+Route::get('/services/{bookingCode}/booking-success', [DriverServiceBookingController::class, 'success'])->middleware(AuthorizeCustomerBooking::class.':driver-service')->name('driver-services.booking.success');
+Route::get('/services/{bookingCode}/booking-detail', [DriverServiceBookingController::class, 'detail'])->middleware(AuthorizeCustomerBooking::class.':driver-service')->name('driver-services.booking.detail');
 
 Route::get('/booking', [CustomerOrderController::class, 'services'])->name('booking');
 Route::get('/booking/airport-transfer', [CustomerOrderController::class, 'index'])->name('booking.airport-transfer');
@@ -222,17 +224,21 @@ Route::get('/booking/sharing-ride/checkout', [RideSharingController::class, 'che
 Route::post('/booking/sharing-ride/orders', [RideSharingController::class, 'store'])->name('booking.sharing-ride.store');
 Route::get('/booking/hourly', [CustomerOrderController::class, 'hourlyIndex'])->name('booking.hourly');
 Route::get('/booking/checkout', [CustomerOrderController::class, 'checkout'])->name('booking.checkout');
-Route::get('/booking/payment-success', [CustomerOrderController::class, 'paymentSuccess'])->name('booking.payment-success');
+Route::get('/booking/payment-success', [CustomerOrderController::class, 'paymentSuccess'])->middleware(AuthorizeCustomerBooking::class.':order')->name('booking.payment-success');
 Route::post('/booking/validate-email', [CustomerOrderController::class, 'validateEmail'])->name('booking.validate-email');
+Route::get('/booking/access/{kind}/{bookingCode}', [CustomerBookingAccessController::class, 'show'])
+    ->whereIn('kind', ['booking', 'order', 'activity', 'driver-service'])->name('booking.access.show');
+Route::post('/booking/access/{kind}/{bookingCode}', [CustomerBookingAccessController::class, 'store'])
+    ->whereIn('kind', ['booking', 'order', 'activity', 'driver-service'])->middleware('throttle:5,1')->name('booking.access.store');
 Route::get('/booking/search', [CustomerOrderController::class, 'searchBookings'])->name('booking.search');
 Route::get('/booking/track', [CustomerOrderController::class, 'trackBooking'])->name('booking.track');
 Route::post('/orders', [CustomerOrderController::class, 'store'])->name('orders.store');
 Route::get('/booking/estimate-price', [CustomerOrderController::class, 'estimatePrice'])->name('booking.estimate-price');
 Route::get('/booking/success', [CustomerOrderController::class, 'success'])->name('booking.success');
-Route::post('/booking/{booking_code}/cancel', [CustomerOrderController::class, 'cancelOrder'])->name('booking.cancel');
-Route::post('/booking/{booking_code}/retry-payment', [CustomerOrderController::class, 'retryPayment'])->name('booking.retry-payment');
-Route::get('/booking/{booking_code}/download-pdf', [CustomerOrderController::class, 'downloadPdf'])->name('booking.download-pdf');
-Route::get('/booking/{booking_code}', [CustomerOrderController::class, 'show'])->name('booking.show');
+Route::post('/booking/{booking_code}/cancel', [CustomerOrderController::class, 'cancelOrder'])->middleware(AuthorizeCustomerBooking::class.':order')->name('booking.cancel');
+Route::post('/booking/{booking_code}/retry-payment', [CustomerOrderController::class, 'retryPayment'])->middleware(AuthorizeCustomerBooking::class.':order')->name('booking.retry-payment');
+Route::get('/booking/{booking_code}/download-pdf', [CustomerOrderController::class, 'downloadPdf'])->middleware(AuthorizeCustomerBooking::class.':order')->name('booking.download-pdf');
+Route::get('/booking/{booking_code}', [CustomerOrderController::class, 'show'])->middleware(AuthorizeCustomerBooking::class.':booking')->name('booking.show');
 
 Route::middleware(['auth', AdminMiddleware::class])->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');

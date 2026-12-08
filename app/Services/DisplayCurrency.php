@@ -77,7 +77,9 @@ class DisplayCurrency
         if ($booking->display_quote !== null) {
             return $booking->display_quote;
         }
-        $selected = request()->hasSession() ? request()->session()->get('display_currency', 'IDR') : 'IDR';
+        $selected = request()->is('api/v1/customer/*')
+            ? request()->header('X-Display-Currency', 'IDR')
+            : (request()->hasSession() ? request()->session()->get('display_currency', 'IDR') : 'IDR');
         $context = $this->context($selected);
         $currency = $context['selected'];
         $quote = [

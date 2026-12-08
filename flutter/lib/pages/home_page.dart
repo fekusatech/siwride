@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/common.dart';
-import 'web_service_page.dart';
+import 'promos_page.dart';
 
 class HomePage extends StatelessWidget {
   const HomePage({required this.onBook, required this.onTrack, super.key});
@@ -31,6 +31,11 @@ class HomePage extends StatelessWidget {
       title: 'Tours & activities',
       subtitle: 'Discover the best of Bali',
       icon: Icons.explore_rounded,
+    ),
+    (
+      title: 'Driver services',
+      subtitle: 'Book an approved local service',
+      icon: Icons.directions_car_outlined,
     ),
   ];
 
@@ -103,7 +108,10 @@ class HomePage extends StatelessWidget {
                 title: const Text('Promos & offers'),
                 subtitle: const Text('See current discount codes'),
                 trailing: const Icon(Icons.arrow_forward_rounded, size: 18),
-                onTap: () => WebServicePage.open(context, 'Promos'),
+                onTap: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(builder: (_) => const PromosPage()),
+                ),
               ),
             ),
           ),
@@ -209,17 +217,14 @@ class _Hero extends StatelessWidget {
           const SizedBox(height: 28),
           Text(
             'Your Bali ride,\nready when you are.',
-            style: Theme.of(context).textTheme.displaySmall?.copyWith(
-              color: AppColors.ink,
-              height: 1.1,
-            ),
+            style: Theme.of(context).textTheme.displaySmall
+                ?.copyWith(color: AppColors.ink, height: 1.1),
           ),
           const SizedBox(height: 10),
           Text(
             'Private drivers, clear prices, and effortless pre-booking across the island.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(height: 1.6),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(height: 1.6),
           ),
           const SizedBox(height: 22),
           SizedBox(
@@ -243,10 +248,8 @@ class _Hero extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 'Clear pricing · No hidden fees',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  fontSize: 12,
-                  color: AppColors.muted,
-                ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(fontSize: 12, color: AppColors.muted),
               ),
             ],
           ),
@@ -299,17 +302,14 @@ class _ServiceCard extends StatelessWidget {
               const Spacer(),
               Text(
                 title,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                ),
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(fontSize: 14, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 3),
               Text(
                 subtitle,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(fontSize: 12, height: 1.4),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(fontSize: 12, height: 1.4),
               ),
             ],
           ),
@@ -363,17 +363,14 @@ class _DestinationCard extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontSize: 13, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   subtitle,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(fontSize: 11.5),
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(fontSize: 11.5),
                 ),
               ],
             ),
