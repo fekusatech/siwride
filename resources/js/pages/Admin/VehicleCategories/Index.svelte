@@ -137,6 +137,7 @@
                                         <small class="text-muted">
                                             Rp {Number(category.price_per_km || 0).toLocaleString('id-ID')} / km
                                         </small>
+                                        <div class="fw-semibold">× {Number(category.price_multiplier || 1).toFixed(2)}</div>
                                     </td>
                                     <td>{category.capacity || '-'}</td>
                                     <td class="text-wrap" style="max-width: 250px;">{category.examples || '-'}</td>

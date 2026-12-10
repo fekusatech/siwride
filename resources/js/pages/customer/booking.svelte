@@ -142,27 +142,6 @@
         });
     });
 
-    function formatDate(isoDate: string): string {
-        if (!isoDate) return '';
-        const [y, m, d] = isoDate.split('-').map(Number);
-        const dateObj = new Date(y, m - 1, d);
-        const months = [
-            'January',
-            'February',
-            'March',
-            'April',
-            'May',
-            'June',
-            'July',
-            'August',
-            'September',
-            'October',
-            'November',
-            'December',
-        ];
-        return `${d} ${months[m - 1]} ${y}`;
-    }
-
     // Dynamic Pricing state
     let estimatedPrices = $state<Record<number, number>>({});
     let isPricingLoaded = $state(false);
@@ -315,30 +294,33 @@
         return 0; // Default to 0 instead of average if not loaded
     }
 
-    // Default route info
-    const routeInfo = {
-        distance: '0 km',
-        travelTime: '0 min',
-        fromPrice: 0,
-    };
+    // Badges steer the choice: "Popular" on the one-step upgrade, "Best per person" on the cheapest seat.
+    let priced = $derived(
+        isPricingLoaded
+            ? filteredCategories
+                  .filter((cat) => getBasePrice(cat) > 0)
+                  .sort((a, b) => getBasePrice(a) - getBasePrice(b))
+            : [],
+    );
+    let popularId = $derived(priced.length >= 3 ? priced[1].id : null);
+    let bestPerPersonId = $derived.by(() => {
+        const withSeats = priced.filter((cat) => (cat.passenger_capacity ?? 0) > 1);
+        if (withSeats.length < 2) return null;
+        return withSeats.reduce((best, cat) =>
+            perPerson(cat) < perPerson(best) ? cat : best,
+        ).id;
+    });
+
+    function perPerson(category: VehicleCategory): number {
+        return getBasePrice(category) / (category.passenger_capacity || 1);
+    }
 
     function handleRouteSearch(e: Event) {
         e.preventDefault();
         if (!pickup || !dropoff || !date) return;
-        // Validate time when today is selected
-        if (timeError) {
-            alert(timeError);
-            return;
-        }
-        
-        if (returnDateError) {
-            alert(returnDateError);
-            return;
-        }
-        if (returnTimeError) {
-            alert(returnTimeError);
-            return;
-        }
+        // Errors are shown inline next to their fields.
+        if (timeError || returnDateError || returnTimeError) return;
+        editorOpen = false;
 
         // Re-fetch page with new params to filter vehicles
         router.get(
@@ -357,19 +339,58 @@
         );
     }
 
+    // ── Selection & trip editor ─────────────────────────────────
+    let editorOpen = $state(!pickup || !dropoff || !date);
+    let selectedId = $state<number | null>(null);
+    let tripEl = $state<HTMLElement | null>(null);
+
+    // Cheapest first once prices arrive; unpriced categories keep their place at the end.
+    const displayCategories = $derived(
+        priced.length
+            ? [...priced, ...filteredCategories.filter((cat) => getBasePrice(cat) <= 0)]
+            : filteredCategories,
+    );
+    const selectedCategory = $derived(
+        displayCategories.find((cat) => cat.id === selectedId) ?? displayCategories[0] ?? null,
+    );
+
+    /** What still stops the customer from continuing, if anything. */
+    const missingStep = $derived.by(() => {
+        if (!pickup || !dropoff || !date) return 'Add your route and date';
+        if (!time) return 'Add pickup time';
+        if (isRoundTrip && (!returnDate || !returnTime)) return 'Add return date and time';
+        if (timeError || returnDateError || returnTimeError || zoneError) return 'Check your trip details';
+        return null;
+    });
+
+    function openEditor() {
+        editorOpen = true;
+        tripEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function continueBooking() {
+        if (missingStep || !selectedCategory) {
+            openEditor();
+            return;
+        }
+        selectVehicle(selectedCategory);
+    }
+
+    function shortDate(isoDate: string): string {
+        if (!isoDate) return '';
+        const [y, m, d] = isoDate.split('-').map(Number);
+        return new Date(y, m - 1, d).toLocaleDateString('en-GB', {
+            weekday: 'short',
+            day: 'numeric',
+            month: 'short',
+        });
+    }
+
+    function priceFor(category: VehicleCategory): number {
+        return getBasePrice(category) * (isRoundTrip ? 2 : 1);
+    }
+
     function selectVehicle(category: VehicleCategory) {
-        if (timeError) {
-            alert(timeError);
-            return;
-        }
-        if (returnDateError) {
-            alert(returnDateError);
-            return;
-        }
-        if (returnTimeError) {
-            alert(returnTimeError);
-            return;
-        }
         router.get('/booking/checkout', {
             vehicle_category_id: String(category.id),
             pickup,
@@ -486,19 +507,95 @@
     >
         <div class="container">
             <!-- SECTION A: Route Form -->
-            <div class="booking-card mb-4">
-                <div class="booking-card__header">
+            <div class="booking-card mb-4 trip-card" bind:this={tripEl}>
+                <div class="booking-card__header trip-card__header">
                     <div class="step-badge">1</div>
-                    <div>
+                    <div class="trip-card__heading">
                         <h4 class="booking-card__title">
                             Your Transfer Details
                         </h4>
                         <p class="booking-card__subtitle">
-                            Enter your route and travel information
+                            {editorOpen
+                                ? 'Enter your route and travel information'
+                                : 'Check your trip, then pick a vehicle below'}
                         </p>
                     </div>
+                    {#if pickup && dropoff && date}
+                        <button
+                            type="button"
+                            class="trip-type-btn trip-card__toggle"
+                            aria-expanded={editorOpen}
+                            onclick={() => (editorOpen ? (editorOpen = false) : openEditor())}
+                        >
+                            <i class="fas {editorOpen ? 'fa-chevron-up' : 'fa-pen'}"></i>
+                            {editorOpen ? 'Close' : 'Edit trip'}
+                        </button>
+                    {/if}
                 </div>
 
+                {#if !editorOpen}
+                    <div class="booking-card__body trip-summary">
+                        {#if zoneError}
+                            <div class="alert alert-danger p-3 mb-3 rounded-3 border-0 w-100">
+                                <i class="fas fa-exclamation-triangle me-2"></i>
+                                {zoneError}
+                            </div>
+                        {/if}
+                        <div class="trip-route">
+                            <div class="trip-route__row">
+                                <span class="route-dot route-dot--from"></span>
+                                <span class="trip-route__place">{pickup}</span>
+                            </div>
+                            <div class="trip-route__row">
+                                <span class="route-dot route-dot--to"></span>
+                                <span class="trip-route__place">{dropoff}</span>
+                            </div>
+                            <span class="trip-route__meta">
+                                {#if !isPricingLoaded}
+                                    <i class="fas fa-spinner fa-spin"></i> Calculating route…
+                                {:else if exactDistanceStr}
+                                    {exactDistanceStr}{exactDurationStr ? ` · about ${exactDurationStr}` : ''}
+                                {/if}
+                            </span>
+                        </div>
+                        <div class="trip-chips">
+                            <span class="trip-chip">
+                                <i class="fas fa-calendar-alt"></i>
+                                {shortDate(date)}
+                            </span>
+                            <button
+                                type="button"
+                                class="trip-chip"
+                                class:trip-chip--warn={!time || !!timeError}
+                                onclick={openEditor}
+                            >
+                                <i class="fas fa-clock"></i>
+                                {time ? formatTime12(time) : 'Add pickup time'}
+                            </button>
+                            {#if isRoundTrip}
+                                <button
+                                    type="button"
+                                    class="trip-chip"
+                                    class:trip-chip--warn={!returnDate || !returnTime || !!returnDateError || !!returnTimeError}
+                                    onclick={openEditor}
+                                >
+                                    <i class="fas fa-exchange-alt"></i>
+                                    {returnDate && returnTime
+                                        ? `Return ${shortDate(returnDate)} · ${formatTime12(returnTime)}`
+                                        : 'Add return date & time'}
+                                </button>
+                            {/if}
+                            <span class="trip-chip">
+                                <i class="fas fa-users"></i>
+                                {passengerCount}
+                                {passengerCount === 1 ? 'passenger' : 'passengers'}
+                            </span>
+                            <span class="trip-chip">
+                                {isRoundTrip ? 'Round-trip' : 'One-way'}
+                            </span>
+                        </div>
+                    </div>
+                {:else}
                 <div class="booking-card__body">
                     <!-- Error / Notice -->
                     {#if zoneError}
@@ -718,159 +815,17 @@
                         </div>
                     </form>
                 </div>
+                {/if}
             </div>
 
-            <!-- SECTION B: Route Information -->
-            {#if pickup && dropoff}
-                <div class="booking-card mb-4">
-                    <div class="booking-card__header">
-                        <div class="step-badge">2</div>
-                        <div>
-                            <h4 class="booking-card__title">
-                                Route Information
-                            </h4>
-                            <p class="booking-card__subtitle">
-                                Estimated details for your transfer
-                            </p>
-                        </div>
-                    </div>
-                    <div class="booking-card__body">
-                        <div class="route-info-card">
-                            <!-- Dynamic Pricing / Info Content -->
-                            <div class="route-info-route">
-                                <div class="route-point">
-                                    <div
-                                        class="route-dot route-dot--from"
-                                    ></div>
-                                    <div class="route-point-text">
-                                        <span class="route-label">FROM</span>
-                                        <span class="route-address"
-                                            >{pickup}</span
-                                        >
-                                        {#if pickupAddress && pickupAddress !== pickup}
-                                            <small
-                                                class="route-full-address text-muted d-block mt-1"
-                                                >{pickupAddress}</small
-                                            >
-                                        {/if}
-                                    </div>
-                                </div>
-                                <div class="route-connector">
-                                    <div class="route-line-v"></div>
-                                    <div class="route-car-badge">
-                                        <i class="fas fa-car"></i>
-                                    </div>
-                                    <div class="route-line-v"></div>
-                                </div>
-                                <div class="route-point">
-                                    <div class="route-dot route-dot--to"></div>
-                                    <div class="route-point-text">
-                                        <span class="route-label">TO</span>
-                                        <span class="route-address"
-                                            >{dropoff}</span
-                                        >
-                                        {#if dropoffAddress && dropoffAddress !== dropoff}
-                                            <small
-                                                class="route-full-address text-muted d-block mt-1"
-                                                >{dropoffAddress}</small
-                                            >
-                                        {/if}
-                                    </div>
-                                </div>
-                            </div>
-                            <div class="route-info-stats">
-                                <div class="route-stat">
-                                    <i class="fas fa-road"></i>
-                                    <div>
-                                        <span class="stat-label">Distance</span>
-                                        <span class="stat-value">
-                                            {#if !isPricingLoaded}
-                                                <i
-                                                    class="fas fa-spinner fa-spin"
-                                                ></i>
-                                            {:else if exactDistanceStr}
-                                                {exactDistanceStr}
-                                            {:else if priceZoneInfo.distance_km}
-                                                {priceZoneInfo.distance_km} km
-                                            {:else}
-                                                {routeInfo.distance}
-                                            {/if}
-                                        </span>
-                                    </div>
-                                </div>
-                                <div class="route-stat">
-                                    <i class="fas fa-clock"></i>
-                                    <div>
-                                        <span class="stat-label"
-                                            >Travel Time</span
-                                        >
-                                        <span class="stat-value">
-                                            {#if !isPricingLoaded}
-                                                <i
-                                                    class="fas fa-spinner fa-spin"
-                                                ></i>
-                                            {:else if exactDurationStr}
-                                                {exactDurationStr}
-                                            {:else}
-                                                {routeInfo.travelTime}
-                                            {/if}
-                                        </span>
-                                    </div>
-                                </div>
-                                <div class="route-stat">
-                                    <i class="fas fa-tag"></i>
-                                    <div>
-                                        <span class="stat-label"
-                                            >Price From</span
-                                        >
-                                        <span
-                                            class="stat-value stat-value--price"
-                                        >
-                                            {#if !isPricingLoaded}
-                                                <i
-                                                    class="fas fa-spinner fa-spin"
-                                                ></i>
-                                            {:else if filteredCategories.length > 0}
-                                                {formatRupiah(
-                                                    getBasePrice(
-                                                        filteredCategories[0],
-                                                    ),
-                                                )}
-                                            {:else}
-                                                {formatRupiah(
-                                                    routeInfo.fromPrice,
-                                                )}
-                                            {/if}
-                                        </span>
-                                    </div>
-                                </div>
-                                {#if date}
-                                    <div class="route-stat">
-                                        <i class="fas fa-calendar-check"></i>
-                                        <div>
-                                            <span class="stat-label"
-                                                >Transfer Date</span
-                                            >
-                                            <span class="stat-value"
-                                                >{formatDate(date)}
-                                                {time ? ' · ' + time : ''}</span
-                                            >
-                                        </div>
-                                    </div>
-                                {/if}
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            {/if}
-
-            <!-- SECTION C: Vehicle Categories -->
-            <div class="booking-card">
+            <!-- SECTION 2: Vehicle list + order summary -->
+            <div class="vehicle-layout">
+                <div class="booking-card vehicle-panel">
                 <div
                     class="booking-card__header flex-column flex-md-row flex-wrap align-items-start align-items-md-center justify-content-between"
                 >
                     <div class="d-flex align-items-center gap-3">
-                        <div class="step-badge">3</div>
+                        <div class="step-badge">2</div>
                         <div>
                             <h4 class="booking-card__title">
                                 Choose Your Vehicle
@@ -886,149 +841,129 @@
                     </div>
                     <CurrencyPicker />
                 </div>
-                <div class="booking-card__body">
-                    {#if filteredCategories.length === 0}
-                        <div class="no-vehicles">
-                            <i class="fas fa-car-crash"></i>
-                            <h5>
-                                No vehicles available for {passengerCount} passengers
-                            </h5>
-                            <p>
-                                Please reduce the passenger count or contact us
-                                for a custom arrangement.
-                            </p>
-                        </div>
-                    {:else}
-                        <div class="vehicle-grid">
-                            {#each filteredCategories as category}
-                                <div class="vehicle-card">
-                                    <div class="vehicle-card__image">
-                                        <img
-                                            src={category.image_url}
-                                            alt={category.title}
+                    <div class="booking-card__body">
+                        {#if filteredCategories.length === 0}
+                            <div class="no-vehicles">
+                                <i class="fas fa-car-crash"></i>
+                                <h5>
+                                    No vehicles available for {passengerCount} passengers
+                                </h5>
+                                <p>
+                                    Please reduce the passenger count or contact us
+                                    for a custom arrangement.
+                                </p>
+                            </div>
+                        {:else}
+                            <div class="vehicle-list" role="radiogroup" aria-label="Vehicle">
+                                {#each displayCategories as category (category.id)}
+                                    {@const price = priceFor(category)}
+                                    {@const isSelected = selectedCategory?.id === category.id}
+                                    <label class="vehicle-row" class:vehicle-row--selected={isSelected}>
+                                        <input
+                                            type="radio"
+                                            name="vehicle_category"
+                                            value={category.id}
+                                            checked={isSelected}
+                                            onchange={() => (selectedId = category.id)}
                                         />
-                                        <!-- {#if category.vehicle_type === 'premium'}
-                                            <div class="vehicle-badge vehicle-badge--premium">Premium</div>
-                                        {:else if category.vehicle_type === 'special'}
-                                            <div class="vehicle-badge vehicle-badge--eco">Eco</div>
-                                        {/if} -->
-                                    </div>
-                                    <div class="vehicle-card__body">
-                                        <div class="vehicle-card__title-row">
-                                            <h5 class="vehicle-card__title">
-                                                {category.title}
-                                            </h5>
+                                        <span class="vehicle-row__image">
+                                            <img src={category.image_url} alt={category.title} loading="lazy" />
+                                        </span>
+                                        <span class="vehicle-row__body">
+                                            <span class="vehicle-row__title">
+                                                <span class="vehicle-card__title">{category.title}</span>
+                                                {#if category.id === popularId}
+                                                    <span class="vehicle-badge vehicle-badge--premium">Popular</span>
+                                                {:else if category.id === bestPerPersonId}
+                                                    <span class="vehicle-badge vehicle-badge--eco">Best per person</span>
+                                                {/if}
+                                            </span>
+                                            <span class="vehicle-card__specs">
+                                                <span class="spec-item">
+                                                    <i class="fas fa-users"></i>
+                                                    <span>{category.passenger_capacity ?? '—'} Passengers</span>
+                                                </span>
+                                                <span class="spec-item">
+                                                    <i class="fas fa-suitcase"></i>
+                                                    <span>{category.luggage_capacity ?? '—'} Luggage</span>
+                                                </span>
+                                            </span>
                                             {#if category.examples}
-                                                <div
-                                                    class="vehicle-tooltip-wrap"
-                                                >
-                                                    <button
-                                                        type="button"
-                                                        class="vehicle-tooltip-btn"
-                                                        aria-label="Example vehicles"
-                                                    >
-                                                        <i
-                                                            class="fas fa-info-circle"
-                                                        ></i>
-                                                    </button>
-                                                    <div
-                                                        class="vehicle-tooltip"
-                                                        role="tooltip"
-                                                    >
-                                                        <span
-                                                            class="vehicle-tooltip__label"
-                                                            >Example vehicles</span
-                                                        >
-                                                        <span
-                                                            class="vehicle-tooltip__value"
-                                                            >{category.examples}</span
-                                                        >
-                                                    </div>
-                                                </div>
+                                                <span class="vehicle-row__examples">{category.examples} or similar</span>
                                             {/if}
-                                        </div>
-                                        <div class="vehicle-card__specs">
-                                            <span class="spec-item">
-                                                <i class="fas fa-users"></i>
-                                                {category.passenger_capacity ??
-                                                    '—'} Passengers
-                                            </span>
-                                            <span class="spec-item">
-                                                <i class="fas fa-suitcase"></i>
-                                                {category.luggage_capacity ??
-                                                    '—'} Luggage
-                                            </span>
-                                        </div>
-                                        {#if category.advantages && category.advantages.length > 0}
-                                            <ul
-                                                class="vehicle-card__advantages"
-                                            >
-                                                {#each category.advantages.slice(0, 3) as adv}
-                                                    <li>
-                                                        <i
-                                                            class="fas fa-check-circle"
-                                                        ></i>
-                                                        {adv}
-                                                    </li>
-                                                {/each}
-                                            </ul>
-                                        {/if}
-                                    </div>
-                                    <div class="vehicle-card__footer">
-                                        <div class="vehicle-card__price">
-                                            {#if isRoundTrip}
-                                                <span class="price-from"
-                                                    >Round-Trip</span
-                                                >
-                                            {:else}
-                                                <span class="price-from">From</span>
-                                            {/if}
+                                        </span>
+                                        <span class="vehicle-row__price">
                                             {#if !isPricingLoaded}
-                                                <span
-                                                    class="price-amount price-calculating"
-                                                    ><i
-                                                        class="fas fa-spinner fa-spin"
-                                                    ></i></span
-                                                >
+                                                <span class="price-amount price-calculating"><i class="fas fa-spinner fa-spin"></i></span>
+                                            {:else if price > 0}
+                                                <span class="price-amount">{formatRupiah(price)}</span>
+                                                {#if isRoundTrip}
+                                                    <span class="price-each-way">{formatRupiah(getBasePrice(category))} × 2</span>
+                                                {:else if (category.passenger_capacity ?? 0) > 1}
+                                                    <span class="price-each-way">≈ {formatRupiah(Math.ceil(perPerson(category) / 1000) * 1000)} / person</span>
+                                                {/if}
                                             {:else}
-                                                <span class="price-amount"
-                                                    >{formatRupiah(
-                                                        isRoundTrip
-                                                            ? getBasePrice(category) * 2
-                                                            : getBasePrice(category),
-                                                    )}</span
-                                                >
+                                                <span class="price-each-way">Add your route to see the price</span>
                                             {/if}
-                                            {#if isRoundTrip && isPricingLoaded && getBasePrice(category) > 0}
-                                                <span class="price-each-way">{formatRupiah(getBasePrice(category))} × 2</span>
-                                            {/if}
-                                        </div>
-                                        <button
-                                            type="button"
-                                            class="select-btn"
-                                            onclick={() =>
-                                                selectVehicle(category)}
-                                            disabled={!pickup ||
-                                                !dropoff ||
-                                                !date ||
-                                                !!zoneError}
-                                        >
-                                            Select
-                                        </button>
-                                    </div>
-                                </div>
-                            {/each}
-                        </div>
-                    {/if}
+                                        </span>
+                                        <span class="vehicle-row__radio" aria-hidden="true"></span>
+                                    </label>
+                                {/each}
+                            </div>
+                        {/if}
 
-                    {#if !pickup || !dropoff || !date}
-                        <div class="fill-route-notice">
-                            <i class="fas fa-info-circle"></i>
-                            Please fill in your pickup location, destination, and
-                            date above to select a vehicle.
-                        </div>
-                    {/if}
+                        {#if !pickup || !dropoff || !date}
+                            <div class="fill-route-notice">
+                                <i class="fas fa-info-circle"></i>
+                                Please fill in your pickup location, destination, and
+                                date above to select a vehicle.
+                            </div>
+                        {/if}
+                    </div>
                 </div>
+
+                {#if selectedCategory}
+                    <aside class="booking-card order-summary" aria-label="Booking summary">
+                        <h4 class="booking-card__title">Your transfer</h4>
+                        <dl class="order-summary__list">
+                            <dt>Date</dt>
+                            <dd>{date ? shortDate(date) : '—'}</dd>
+                            <dt>Pickup time</dt>
+                            <dd class:order-summary__warn={!time}>{time ? formatTime12(time) : 'Not set'}</dd>
+                            {#if isRoundTrip}
+                                <dt>Return</dt>
+                                <dd class:order-summary__warn={!returnDate || !returnTime}>
+                                    {returnDate && returnTime ? `${shortDate(returnDate)} · ${formatTime12(returnTime)}` : 'Not set'}
+                                </dd>
+                            {/if}
+                            <dt>Passengers</dt>
+                            <dd>{passengerCount}</dd>
+                            <dt>Vehicle</dt>
+                            <dd>{selectedCategory.title}</dd>
+                        </dl>
+                        <div class="order-summary__total">
+                            <span>Total</span>
+                            <strong>
+                                {#if !isPricingLoaded}
+                                    <i class="fas fa-spinner fa-spin"></i>
+                                {:else if priceFor(selectedCategory) > 0}
+                                    {formatRupiah(priceFor(selectedCategory))}
+                                {:else}
+                                    —
+                                {/if}
+                            </strong>
+                        </div>
+                        <p class="order-summary__note">{isRoundTrip ? 'Round-trip' : 'One-way'} · price per vehicle</p>
+                        <button type="button" class="search-btn" onclick={continueBooking}>
+                            {#if missingStep}
+                                <i class="fas fa-pen"></i> {missingStep}
+                            {:else}
+                                Continue <i class="fas fa-arrow-right"></i>
+                            {/if}
+                        </button>
+                        <p class="order-summary__foot">No payment yet. You review everything before paying.</p>
+                    </aside>
+                {/if}
             </div>
         </div>
     </section>
@@ -1231,9 +1166,22 @@
         </div>
     </section>
 
+
+    {#if selectedCategory}
+        <div class="mobile-cta" aria-label="Selected vehicle">
+            <div class="mobile-cta__info">
+                <small>{selectedCategory.title} · {passengerCount} {passengerCount === 1 ? 'passenger' : 'passengers'}</small>
+                <strong>
+                    {isPricingLoaded && priceFor(selectedCategory) > 0 ? formatRupiah(priceFor(selectedCategory)) : '—'}
+                </strong>
+            </div>
+            <button type="button" class="search-btn" onclick={continueBooking}>
+                {missingStep ?? 'Continue'}
+            </button>
+        </div>
+    {/if}
     <Footer />
 </div>
-
 <style>
     /* ── Booking Card ── */
     .booking-card {
@@ -2309,5 +2257,99 @@
         font-size: 12px;
         color: #64748b;
         margin-top: 2px;
+    }
+
+    /* ── Layout rework: summary bar, vehicle list, order summary ── */
+    .trip-card { scroll-margin-top: 96px; }
+    .trip-card__header { flex-wrap: wrap; }
+    .trip-card__heading { flex: 1; min-width: 0; }
+    .trip-card__toggle { margin-left: auto; }
+    .trip-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
+    .trip-route { display: grid; gap: 6px; flex: 1 1 320px; min-width: 0; }
+    .trip-route__row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .trip-route__row .route-dot { flex: none; }
+    .trip-route__place { font-weight: 600; color: #1e293b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .trip-route__meta { font-size: 13px; color: #64748b; padding-left: 24px; }
+    .trip-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .trip-chip {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 7px 12px; border-radius: 999px;
+        background: #f4f7f9; border: 1px solid #eaeef2;
+        font-size: 13px; font-weight: 600; color: #475569; white-space: nowrap;
+    }
+    .trip-chip i { color: var(--travhub-base); }
+    button.trip-chip { cursor: pointer; }
+    .trip-chip--warn { background: #fef2f2; border-color: #fecaca; color: #b91c1c; }
+
+    .vehicle-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+    .vehicle-list { display: grid; gap: 12px; }
+    .vehicle-row {
+        position: relative; display: grid; grid-template-columns: 150px minmax(0, 1fr) auto 22px;
+        align-items: center; gap: 18px; margin: 0;
+        padding: 12px 18px 12px 12px; border: 1.5px solid #eaeef2; border-radius: 16px;
+        background: #fff; cursor: pointer;
+        transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+    }
+    .vehicle-row:hover { border-color: #cbd5e1; box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.25); }
+    .vehicle-row--selected, .vehicle-row--selected:hover { border-color: var(--travhub-base); background: #fff7f7; }
+    .vehicle-row input { position: absolute; opacity: 0; pointer-events: none; }
+    .vehicle-row:has(input:focus-visible) { outline: 2px solid var(--travhub-base); outline-offset: 2px; }
+    .vehicle-row__image { background: #f8fafc; border-radius: 12px; aspect-ratio: 16 / 10; display: grid; place-items: center; overflow: hidden; }
+    .vehicle-row__image img { width: 92%; height: auto; object-fit: contain; }
+    .vehicle-row__body { display: grid; gap: 6px; min-width: 0; }
+    .vehicle-row__title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .vehicle-row__title .vehicle-card__title { margin: 0; }
+    .vehicle-row .vehicle-badge { position: static; }
+    .vehicle-row .vehicle-card__specs { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; }
+    .vehicle-row .spec-item { white-space: nowrap; }
+    .vehicle-row__examples { font-size: 13px; color: #64748b; }
+    .vehicle-row__price { display: grid; justify-items: end; gap: 4px; text-align: right; }
+    .vehicle-row__price .price-amount { white-space: nowrap; }
+    .vehicle-row__price .price-each-way { white-space: nowrap; }
+    .vehicle-row__radio { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #cbd5e1; display: grid; place-items: center; }
+    .vehicle-row--selected .vehicle-row__radio { border-color: var(--travhub-base); }
+    .vehicle-row--selected .vehicle-row__radio::after { content: ''; width: 10px; height: 10px; border-radius: 50%; background: var(--travhub-base); }
+
+    .order-summary { position: sticky; top: 100px; padding: 24px; }
+    .order-summary__list { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 16px 0 0; font-size: 14px; }
+    .order-summary__list dt { color: #64748b; font-weight: 400; }
+    .order-summary__list dd { margin: 0; text-align: right; font-weight: 600; color: #1e293b; }
+    .order-summary__list dd.order-summary__warn { color: #b91c1c; }
+    .order-summary__total { display: flex; justify-content: space-between; align-items: baseline; margin-top: 16px; padding-top: 16px; border-top: 1px dashed #e2e8f0; }
+    .order-summary__total span { color: #475569; }
+    .order-summary__total strong { font-size: 24px; font-weight: 800; color: #1e293b; }
+    .order-summary__note { margin: 4px 0 16px; font-size: 12px; color: #64748b; text-align: right; }
+    .order-summary__foot { margin: 12px 0 0; font-size: 13px; color: #64748b; text-align: center; }
+
+    .mobile-cta { display: none; }
+
+    @media (max-width: 991px) {
+        .vehicle-layout { grid-template-columns: minmax(0, 1fr); }
+        .order-summary { display: none; }
+        .page-wrapper { padding-bottom: 84px; }
+        .mobile-cta {
+            display: flex; align-items: center; gap: 12px;
+            position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+            padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+            background: #fff; border-top: 1px solid #eaeef2;
+            box-shadow: 0 -10px 30px -18px rgba(15, 23, 42, 0.35);
+        }
+        .mobile-cta__info { flex: 1; min-width: 0; }
+        .mobile-cta__info small { display: block; font-size: 12px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .mobile-cta__info strong { font-size: 20px; font-weight: 800; color: #1e293b; white-space: nowrap; }
+        .mobile-cta .search-btn { width: auto; padding: 0 20px; height: 48px; white-space: nowrap; }
+    }
+    @media (max-width: 575px) {
+        .trip-card__heading { flex-basis: calc(100% - 52px); }
+        .trip-card__toggle { margin-left: 52px; padding: 6px 14px; }
+        .trip-chip { padding: 5px 10px; font-size: 12px; }
+        .vehicle-row { grid-template-columns: 96px minmax(0, 1fr) 22px; gap: 4px 12px; padding: 12px; }
+        .vehicle-row__image { grid-row: span 2; }
+        .vehicle-row__radio { grid-column: 3; grid-row: 1; }
+        .vehicle-row__price { grid-column: 2 / span 2; justify-items: start; text-align: left; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+        .vehicle-row__price .price-amount { font-size: 18px; }
+        .vehicle-row__examples { display: none; }
+        .vehicle-row .vehicle-card__title { font-size: 16px; }
+        .vehicle-row .spec-item { font-size: 13px; }
     }
 </style>
