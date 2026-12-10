@@ -248,7 +248,7 @@
             if (response.ok && data.payment_url) {
                 window.location.href = data.payment_url;
             } else {
-                cancellationError = data.message || 'Failed to create payment. Please check Xendit API key in admin settings.';
+                cancellationError = 'Unable to start payment. Please try again or contact support.';
                 isRetrying = false;
             }
         } catch (error) {
@@ -625,7 +625,7 @@
                                             class="btn-pay-now"
                                             style="background:var(--travhub-base); color:white; padding:10px 20px; border-radius:8px; text-decoration:none; font-weight:700;"
                                         >
-                                            Pay Now / Change Method in Xendit <i
+                                            Pay Now / Change Payment Method <i
                                                 class="fas fa-external-link-alt ml-1"
                                             ></i>
                                         </a>
@@ -783,7 +783,7 @@
                                     style="color:var(--travhub-base);"
                                 ></i>
                                 Payment Method:
-                                <strong>{order.payment_method}</strong>
+                                <strong>{order.payment_method?.replace(/xendit(?: invoice)?/gi, 'Online Payment')}</strong>
                             </div>
                         {/if}
                     </div>

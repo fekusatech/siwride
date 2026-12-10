@@ -1177,7 +1177,7 @@
                                             style="margin-top: 15px; font-size: 14px; color: #64748b;"
                                         >
                                             By clicking "Complete Booking", you
-                                            will be redirected to Xendit's
+                                            will be redirected to our
                                             secure payment gateway to choose
                                             your preferred payment method and
                                             complete the transaction.
@@ -1216,7 +1216,7 @@
                                         >
                                         <span
                                             ><i class="fas fa-lock text-primary"
-                                            ></i> Powered by Xendit</span
+                                            ></i> Secure Payment</span
                                         >
                                     </div>
                                 </div>

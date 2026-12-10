@@ -514,7 +514,7 @@
                                 </button>
 
                                 <p class="text-muted text-center small mt-3 mb-0">
-                                    You will be redirected to Xendit to complete payment.
+                                    You will be redirected to secure checkout to complete payment.
                                 </p>
                             </form>
                         </div>

@@ -94,7 +94,7 @@
                                     class="btn-book-again"
                                     style="text-decoration:none;"
                                 >
-                                    Open Payment Page / Change Method in Xendit <i
+                                    Open Payment Page / Change Payment Method <i
                                         class="fas fa-external-link-alt"
                                     ></i>
                                 </a>
@@ -102,7 +102,7 @@
                         {:else if order?.payment_reference}
                             <div class="payment-instruction-box">
                                 <span class="code-label"
-                                    >Payment Method: {order.payment_method}</span
+                                    >Payment Method: {order.payment_method?.replace(/xendit(?: invoice)?/gi, 'Online Payment')}</span
                                 >
                                 <div class="va-box">
                                     <span class="va-number"
