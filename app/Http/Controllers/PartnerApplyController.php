@@ -2,53 +2,74 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StorePartnerApplicationRequest;
 use App\Models\Partner;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class PartnerApplyController extends Controller
 {
     /**
-     * Show the public "become a partner" landing + application form.
+     * Show the public partner invitation page.
      */
     public function create(): Response
     {
         return Inertia::render('Public/BecomePartner');
     }
 
+    public function register(Request $request): Response
+    {
+        return Inertia::render('Public/PartnerRegister', [
+            'status' => $request->session()->get('status'),
+            'passwordRequirements' => [
+                ...Arr::only(Password::default()->appliedRules(), ['min', 'max', 'mixedCase', 'letters', 'numbers', 'symbols']),
+                'maxBytes' => config('hashing.driver', 'bcrypt') === 'bcrypt' ? 72 : null,
+            ],
+        ]);
+    }
+
     /**
      * Store a newly submitted partner application (stays pending until admin approves).
      */
-    public function store(Request $request): RedirectResponse
+    public function store(StorePartnerApplicationRequest $request): RedirectResponse
     {
-        $validated = $request->validate([
-            'type' => ['required', 'string', 'in:travel,guide'],
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', Rule::unique(Partner::class)],
-            'phone' => ['required', 'string', 'max:50', Rule::unique(Partner::class)],
-            'password' => ['required', 'string', 'min:8', 'confirmed'],
-            'description' => ['nullable', 'string', 'max:2000'],
-            'nik' => ['nullable', 'string', 'max:20'],
-            'nik_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-        ]);
+        $validated = $request->safe()->except('password_confirmation');
+        $paths = [];
 
-        $partner = DB::transaction(function () use ($validated, $request) {
-            if ($request->hasFile('nik_image')) {
-                $validated['nik_image'] = $request->file('nik_image')->store('partners/nik', 'public');
+        try {
+            foreach (['nik_image', 'nib_document', 'npwp_document'] as $field) {
+                unset($validated[$field]);
+                if ($request->hasFile($field)) {
+                    $path = $request->file($field)->store('partners/documents', 'local');
+                    if ($path === false) {
+                        throw new \RuntimeException('Gagal menyimpan dokumen pendaftaran.');
+                    }
+                    $paths[] = $path;
+                    $validated[$field] = $path;
+                }
             }
+            DB::transaction(function () use ($validated): void {
+                Partner::create([
+                    ...$validated,
+                    'slug' => $this->uniqueSlug($validated['name']),
+                    'status' => Partner::STATUS_PENDING,
+                    'approved_at' => null,
+                ]);
+            });
+        } catch (\Throwable $exception) {
+            Storage::disk('local')->delete($paths);
+            throw $exception;
+        }
 
-            $validated['slug'] = $this->uniqueSlug($validated['name']);
-
-            return Partner::create($validated);
-        });
-
-        return redirect()->route('become-partner')
-            ->with('status', "Thank you, {$partner->name}! Your application has been received and is waiting for admin approval.");
+        return redirect()->route('partners.register')
+            ->with('status', 'Pengajuan Anda telah diterima dan menunggu pemeriksaan admin.');
     }
 
     private function uniqueSlug(string $name): string

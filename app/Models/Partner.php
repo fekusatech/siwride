@@ -36,11 +36,15 @@ class Partner extends Model
         'nik_image',
         'status',
         'approved_at',
+        'contact_name', 'business_address', 'operating_city', 'nib', 'npwp',
+        'nib_document', 'npwp_document', 'rejection_reason',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
+        'nik', 'nik_image', 'nib', 'npwp', 'nib_document', 'npwp_document',
+        'contact_name', 'business_address', 'rejection_reason',
     ];
 
     protected $appends = [
@@ -53,6 +57,13 @@ class Partner extends Model
             'password' => 'hashed',
             'approved_at' => 'datetime',
         ];
+    }
+
+    public static function normalizePhone(string $phone): string
+    {
+        $phone = preg_replace('/[+()\s.-]/', '', $phone);
+
+        return str_starts_with($phone, '0') ? '62'.substr($phone, 1) : $phone;
     }
 
     public function orders(): HasMany
@@ -80,14 +91,16 @@ class Partner extends Model
         $this->update([
             'status' => self::STATUS_ACTIVE,
             'approved_at' => now(),
+            'rejection_reason' => null,
         ]);
     }
 
-    public function reject(): void
+    public function reject(?string $reason = null): void
     {
         $this->update([
             'status' => self::STATUS_REJECTED,
             'approved_at' => null,
+            'rejection_reason' => $reason,
         ]);
     }
 

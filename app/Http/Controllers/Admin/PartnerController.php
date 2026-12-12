@@ -3,14 +3,16 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\RejectPartnerRequest;
+use App\Http\Requests\UpdatePartnerRequest;
 use App\Models\Partner;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PartnerController extends Controller
 {
@@ -52,15 +54,7 @@ class PartnerController extends Controller
     {
         $partner->approve();
 
-        $typeLabel = $partner->type_label;
-        $message = "Halo {$partner->name},\n\n"
-            ."Selamat! Aplikasi {$typeLabel} Anda di Siwride telah DISETUJUI.\n\n"
-            ."Profil Anda sudah tampil di katalog publik:\n"
-            .route('partners.show', $partner->slug)."\n\n"
-            ."Silakan hubungi tim kami jika ada pertanyaan.\n"
-            .'Terima kasih sudah bergabung!';
-
-        $wa->sendPrivateMessage($partner->phone, $message);
+        $this->notifyStatus($partner, $wa);
 
         return redirect()->back()->with('success', "Partner {$partner->name} approved.");
     }
@@ -68,18 +62,11 @@ class PartnerController extends Controller
     /**
      * Reject a pending partner application.
      */
-    public function reject(Partner $partner, WhatsAppService $wa): RedirectResponse
+    public function reject(RejectPartnerRequest $request, Partner $partner, WhatsAppService $wa): RedirectResponse
     {
-        $partner->reject();
+        $partner->reject($request->validated('rejection_reason'));
 
-        $wa->sendPrivateMessage(
-            $partner->phone,
-            "Halo {$partner->name},\n\n"
-            ."Terima kasih sudah melamar sebagai {$partner->type_label} di Siwride. "
-            .'Untuk saat ini kami belum dapat melanjutkan aplikasi Anda. '
-            ."Silakan kembali melamar di lain waktu.\n\n"
-            .'Terima kasih.'
-        );
+        $this->notifyStatus($partner, $wa);
 
         return redirect()->back()->with('success', "Partner {$partner->name} rejected.");
     }
@@ -90,35 +77,17 @@ class PartnerController extends Controller
     public function edit(Partner $partner): Response
     {
         return Inertia::render('Admin/Partners/Edit', [
-            'partner' => $partner,
+            'partner' => $partner->makeVisible(['nik', 'nib', 'npwp', 'contact_name', 'business_address', 'rejection_reason']),
+            'documents' => collect(['nik_image', 'nib_document', 'npwp_document'])->filter(fn (string $field): bool => filled($partner->{$field}))->values(),
         ]);
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, Partner $partner)
+    public function update(UpdatePartnerRequest $request, Partner $partner, WhatsAppService $wa): RedirectResponse
     {
-        $validated = $request->validate([
-            'type' => ['required', 'string', 'in:travel,guide'],
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', Rule::unique(Partner::class)->ignore($partner->id)],
-            'phone' => ['required', 'string', 'max:50', Rule::unique(Partner::class)->ignore($partner->id)],
-            'description' => ['nullable', 'string', 'max:2000'],
-            'nik' => ['nullable', 'string', 'max:20'],
-            'nik_image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
-            'status' => ['required', 'string', 'in:pending,active,rejected'],
-        ]);
-
-        if ($request->hasFile('nik_image')) {
-            if ($partner->nik_image) {
-                Storage::disk('public')->delete($partner->nik_image);
-            }
-            $validated['nik_image'] = $request->file('nik_image')->store('partners/nik', 'public');
-        } else {
-            unset($validated['nik_image']);
-        }
+        $validated = $request->validated();
 
         if ($request->hasFile('image')) {
             if ($partner->image) {
@@ -129,6 +98,7 @@ class PartnerController extends Controller
             unset($validated['image']);
         }
 
+        $oldStatus = $partner->status;
         $wasActive = $partner->isActive();
         $isActive = $validated['status'] === Partner::STATUS_ACTIVE;
 
@@ -136,19 +106,73 @@ class PartnerController extends Controller
             $validated['approved_at'] = $partner->approved_at ?? now();
         }
 
+        if ($validated['status'] !== Partner::STATUS_ACTIVE) {
+            $validated['approved_at'] = null;
+        }
+        if ($validated['status'] !== Partner::STATUS_REJECTED) {
+            $validated['rejection_reason'] = null;
+        }
+
         $partner->update($validated);
+        if ($oldStatus !== $partner->status) {
+            $this->notifyStatus($partner, $wa);
+        }
 
         return redirect()->route('admin.partners.index')
             ->with('success', 'Partner updated successfully.');
     }
 
+    private function notifyStatus(Partner $partner, WhatsAppService $wa): void
+    {
+        if ($partner->status === Partner::STATUS_ACTIVE) {
+            $typeLabel = $partner->type_label;
+            $message = "Halo {$partner->name},\n\n"
+                ."Selamat! Aplikasi {$typeLabel} Anda di Siwride telah DISETUJUI.\n\n"
+                ."Profil Anda sudah tampil di katalog publik:\n"
+                .route('partners.show', $partner->slug)."\n\n"
+                ."Silakan hubungi tim kami jika ada pertanyaan.\n"
+                .'Terima kasih sudah bergabung!';
+
+            $wa->sendPrivateMessage($partner->phone, $message);
+
+        } elseif ($partner->status === Partner::STATUS_REJECTED) {
+            $wa->sendPrivateMessage(
+                $partner->phone,
+                "Halo {$partner->name},\n\n"
+                ."Terima kasih sudah melamar sebagai {$partner->type_label} di Siwride. "
+                .'Untuk saat ini kami belum dapat melanjutkan aplikasi Anda. '
+                .($partner->rejection_reason ? "Alasan: {$partner->rejection_reason}\n\n" : "\n")
+                .'Terima kasih.'
+            );
+
+        }
+    }
+
+    public function document(Partner $partner, string $document): StreamedResponse
+    {
+        abort_unless(in_array($document, ['nik_image', 'nib_document', 'npwp_document'], true), 404);
+        $path = $partner->{$document};
+        abort_unless($path && Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->download($path, $document.'.'.pathinfo($path, PATHINFO_EXTENSION), [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
     /**
      * Remove the specified resource from storage.
      */
-    public function destroy(Partner $partner)
+    public function destroy(Partner $partner): RedirectResponse
     {
         if ($partner->nik_image) {
-            Storage::disk('public')->delete($partner->nik_image);
+            Storage::disk('local')->delete($partner->nik_image);
+        }
+
+        foreach (['nib_document', 'npwp_document'] as $field) {
+            if ($partner->{$field}) {
+                Storage::disk('local')->delete($partner->{$field});
+            }
         }
 
         if ($partner->image) {

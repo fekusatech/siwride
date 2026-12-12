@@ -1,6 +1,22 @@
 <?php
 
 use App\Models\Partner;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+
+beforeEach(function () {
+    Storage::fake('local');
+    $this->application = [
+        'type' => 'travel', 'name' => 'Bali Travel Co', 'contact_name' => 'Pemilik Travel',
+        'business_address' => 'Jalan Bali 1', 'operating_city' => 'Denpasar',
+        'email' => 'apply@example.com', 'phone' => '081234567890',
+        'password' => 'secret-pass', 'password_confirmation' => 'secret-pass',
+        'nik' => '1234567890123456', 'nib' => '1234567890123', 'npwp' => '1234567890123456',
+        'nik_image' => UploadedFile::fake()->image('ktp.jpg'),
+        'nib_document' => UploadedFile::fake()->image('nib.png'),
+        'npwp_document' => UploadedFile::fake()->image('npwp.png'),
+    ];
+});
 
 it('renders the become-partner page', function () {
     $this->get('/become-partner')
@@ -9,15 +25,7 @@ it('renders the become-partner page', function () {
 });
 
 it('creates a pending partner application', function () {
-    $this->post('/become-partner', [
-        'type' => 'travel',
-        'name' => 'Bali Travel Co',
-        'email' => 'apply@example.com',
-        'phone' => '081234567890',
-        'password' => 'secret-pass',
-        'password_confirmation' => 'secret-pass',
-        'description' => 'We run day tours.',
-    ])->assertRedirect('/become-partner');
+    $this->post('/become-partner', $this->application)->assertSessionHasNoErrors()->assertRedirect('/become-partner/register');
 
     $this->assertDatabaseHas('partners', [
         'email' => 'apply@example.com',
@@ -52,4 +60,20 @@ it('rejects invalid partner type', function () {
         'password' => 'secret-pass',
         'password_confirmation' => 'secret-pass',
     ])->assertSessionHasErrors('type');
+});
+
+it('renders a separate registration page', function () {
+    $this->get('/become-partner/register')->assertOk()
+        ->assertInertia(fn ($page) => $page->component('Public/PartnerRegister')->where('status', null));
+});
+
+it('shows confirmation on the registration page after submission', function () {
+    $this->followingRedirects()->post('/become-partner', $this->application)->assertInertia(fn ($page) => $page->component('Public/PartnerRegister')
+        ->where('status', 'Pengajuan Anda telah diterima dan menunggu pemeriksaan admin.'));
+});
+
+it('rejects public guide registration even with complete documents', function () {
+    $this->post('/become-partner', [...$this->application, 'type' => 'guide'])->assertSessionHasErrors('type');
+    expect(Partner::count())->toBe(0);
+    expect(Storage::disk('local')->allFiles())->toBeEmpty();
 });

@@ -27,7 +27,8 @@ class PublicPartnerController extends Controller
                 });
             })
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->map(fn (Partner $partner): array => $this->publicData($partner));
 
         return Inertia::render('Public/Partners', [
             'partners' => $partners,
@@ -46,7 +47,17 @@ class PublicPartnerController extends Controller
         abort_unless($partner->isActive(), 404);
 
         return Inertia::render('Public/PartnerShow', [
-            'partner' => $partner,
+            'partner' => $this->publicData($partner),
         ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function publicData(Partner $partner): array
+    {
+        return [
+            ...$partner->only(['id', 'type', 'name', 'slug', 'description', 'phone', 'created_at']),
+            'image_url' => $partner->image_url,
+            'type_label' => $partner->type_label,
+        ];
     }
 }
