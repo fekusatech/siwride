@@ -17,7 +17,7 @@
 
     const updatedLabel = $derived(
         version?.updated_at
-            ? new Date(version.updated_at).toLocaleDateString('id-ID', {
+            ? new Date(version.updated_at).toLocaleDateString('en-GB', {
                   day: 'numeric',
                   month: 'long',
                   year: 'numeric',
@@ -26,7 +26,7 @@
     );
 </script>
 
-<AppHead title="Download Aplikasi - Siwride" />
+<AppHead title="Download App - Siwride" />
 
 <Preloader />
 
@@ -40,7 +40,7 @@
         <div class="page-header__shape-two"></div>
         <div class="container">
             <h2 class="page-header__title bw-split-in-right">
-                Download Aplikasi Siwride
+                Download the Siwride App
             </h2>
             <ul class="travhub-breadcrumb list-unstyled">
                 <li><a href="/">Home</a></li>
@@ -64,13 +64,13 @@
                             </h3>
                         </div>
                         {#if updatedLabel}
-                            <span class="app-download-card__date">Diperbarui {updatedLabel}</span>
+                            <span class="app-download-card__date">Updated {updatedLabel}</span>
                         {/if}
                     </div>
 
                     <p class="app-download-card__tagline">
-                        Pesan driver, lihat estimasi harga, dan pantau perjalanan Anda langsung dari
-                        HP &mdash; aplikasi resmi customer Siwride untuk Android.
+                        Book a driver, view estimated prices, and track your trips on your phone
+                        with the official Siwride customer app for Android.
                     </p>
 
                     {#if version.apk_url}
@@ -82,49 +82,48 @@
                             <i class="fas fa-download"></i> Download APK
                         </a>
                         {#if version.size_mb}
-                            <div class="app-download-card__cta-note">Ukuran file &asymp; {version.size_mb} MB</div>
+                            <div class="app-download-card__cta-note">File size &asymp; {version.size_mb} MB</div>
                         {/if}
                     {:else}
                         <div class="app-download-card__unavailable">
-                            <i class="fas fa-exclamation-circle"></i> File belum tersedia, hubungi tim Siwride.
+                            <i class="fas fa-exclamation-circle"></i> The file is not available yet. Please contact the Siwride team.
                         </div>
                     {/if}
 
                     <div class="app-download-card__notice">
                         <i class="fas fa-shield-alt"></i>
-                        <span>Build untuk instalasi manual (sideload) &mdash; belum tersedia di Google Play Store.</span>
+                        <span>Install manually using the APK file. Not yet available on Google Play.</span>
                     </div>
                 </div>
 
                 {#if version.whats_new}
                     <div class="app-download-notes wow fadeInUp" data-wow-delay="100ms">
-                        <h4><i class="fas fa-list-check"></i> Yang baru di versi ini</h4>
+                        <h4><i class="fas fa-list-check"></i> What’s new in this version</h4>
                         <p>{version.whats_new}</p>
                     </div>
                 {/if}
 
                 <div class="app-download-steps wow fadeInUp" data-wow-delay="200ms">
-                    <h4><i class="fas fa-circle-info"></i> Cara pasang di Android</h4>
+                    <h4><i class="fas fa-circle-info"></i> How to install on Android</h4>
                     <ol>
-                        <li>Tap tombol <strong>Download APK</strong> di atas.</li>
+                        <li>Tap <strong>Download APK</strong> above.</li>
                         <li>
-                            Jika muncul peringatan izin, aktifkan
-                            <strong>Install unknown apps</strong> untuk browser Anda &mdash; ini wajar
-                            untuk aplikasi di luar Play Store.
+                            If prompted, enable <strong>Install unknown apps</strong> for your browser.
+                            This permission is needed to install apps outside Google Play.
                         </li>
-                        <li>Buka file APK yang sudah diunduh, lalu tap <strong>Install</strong>.</li>
-                        <li>Buka aplikasi Siwride dan mulai pesan perjalanan Anda.</li>
+                        <li>Open the downloaded APK file, then tap <strong>Install</strong>.</li>
+                        <li>Open the Siwride app and book your first trip.</li>
                     </ol>
                 </div>
             {:else}
                 <div class="app-download-empty wow fadeInUp">
                     <i class="fas fa-mobile-alt"></i>
-                    <h3>Aplikasi Android segera hadir</h3>
+                    <h3>Android app coming soon</h3>
                     <p>
-                        Kami sedang menyiapkan aplikasi mobile Siwride. Sementara itu, Anda tetap
-                        bisa memesan perjalanan lewat website ini.
+                        We are preparing the Siwride mobile app. In the meantime, you can
+                        book your trips on our website.
                     </p>
-                    <a href="/booking" class="travhub-btn">Pesan lewat website</a>
+                    <a href="/booking" class="travhub-btn">Book on the website</a>
                 </div>
             {/if}
         </div>

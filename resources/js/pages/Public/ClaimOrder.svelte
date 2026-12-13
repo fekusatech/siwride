@@ -25,7 +25,7 @@
     }
 </script>
 
-<AppHead title={`Klaim Order - ${order.booking_code}`} />
+<AppHead title={`Claim Order - ${order.booking_code}`} />
 
 <div class="min-vh-100 py-5" style="background-color: #f3f4f7;">
     <div class="container">
@@ -71,7 +71,7 @@
                             <span class="fw-bold">{order.booking_code}</span>
                         </div>
                         <h4 class="text-white mb-0">
-                            {new Date(order.date).toLocaleDateString('id-ID', {
+                            {new Date(order.date).toLocaleDateString('en-GB', {
                                 weekday: 'long',
                                 year: 'numeric',
                                 month: 'long',
@@ -153,7 +153,7 @@
                                 class="col-6 px-2 mt-3 pt-3 border-top border-start"
                             >
                                 <small class="text-muted d-block"
-                                    ><i class="ti ti-info-circle me-1"></i> Parkir
+                                    ><i class="ti ti-info-circle me-1"></i> Parking
                                     & Toll</small
                                 >
                                 <span class="fw-bold text-dark"
@@ -175,11 +175,10 @@
                                     style="font-size: 40px;"
                                 ></i>
                                 <h5 class="mb-1 text-dark fw-bold">
-                                    Menunggu Konfirmasi Admin
+                                    Awaiting Admin Confirmation
                                 </h5>
                                 <p class="mb-0">
-                                    Claim Anda sedang diproses. Admin akan
-                                    segera mengkonfirmasi.
+                                    Your claim is being reviewed. An admin will confirm it shortly.
                                 </p>
                             </div>
                         {:else if isAssigned}
@@ -192,11 +191,10 @@
                                     style="font-size: 40px;"
                                 ></i>
                                 <h5 class="mb-1 text-dark fw-bold">
-                                    Order Ditutup
+                                    Order Closed
                                 </h5>
                                 <p class="mb-0">
-                                    Maaf, jadwal ini sudah diambil oleh Supir
-                                    Lain.
+                                    This trip has already been assigned to another driver.
                                 </p>
                             </div>
                         {:else}
@@ -212,7 +210,7 @@
                                     <label
                                         for="nid"
                                         class="form-label text-dark fw-bold"
-                                        >Masukkan Kode Driver (NID)</label
+                                        >Enter Driver Code (NID)</label
                                     >
                                     <input
                                         type="text"
@@ -222,7 +220,7 @@
                                             : ''}"
                                         id="nid"
                                         bind:value={form.nid}
-                                        placeholder="Contoh: DRV-1234"
+                                        placeholder="Example: DRV-1234"
                                         style="border-radius: 12px;"
                                         required
                                         autocomplete="off"
@@ -245,18 +243,15 @@
                                             role="status"
                                             aria-hidden="true"
                                         ></span>
-                                        Memproses...
+                                        Processing...
                                     {:else}
-                                        <i class="ti ti-check me-2"></i> Klaim Jadwal
-                                        Ini
+                                        <i class="ti ti-check me-2"></i> Claim This Trip
                                     {/if}
                                 </button>
                                 <div class="text-center mt-3">
                                     <small
                                         class="text-muted d-inline-block px-4"
-                                        >Hanya klaim jika Anda bersedia
-                                        melakukan penjemputan sesuai rute di
-                                        atas.</small
+                                        >Only claim this trip if you can complete the pickup along the route above.</small
                                     >
                                 </div>
                             </form>

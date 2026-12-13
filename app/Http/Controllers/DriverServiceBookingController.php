@@ -324,7 +324,7 @@ class DriverServiceBookingController extends Controller
         } catch (ValidationException $exception) {
             return response()->json([
                 'valid' => false,
-                'message' => $exception->errors()['voucher_code'][0] ?? 'Voucher tidak valid.',
+                'message' => $exception->errors()['voucher_code'][0] ?? 'Invalid voucher.',
             ], 422);
         }
 

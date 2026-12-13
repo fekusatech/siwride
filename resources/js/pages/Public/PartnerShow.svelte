@@ -23,7 +23,7 @@
 
     const joinedLabel = $derived(
         partner.created_at
-            ? new Date(partner.created_at).toLocaleDateString('id-ID', {
+            ? new Date(partner.created_at).toLocaleDateString('en-GB', {
                   year: 'numeric',
                   month: 'long',
               })

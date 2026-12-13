@@ -81,12 +81,12 @@
             } else {
                 voucherState = 'invalid';
                 voucherDiscount = 0;
-                voucherMessage = data.message ?? 'Kode promo tidak valid.';
+                voucherMessage = data.message ?? 'Invalid promo code.';
             }
         } catch {
             voucherState = 'invalid';
             voucherDiscount = 0;
-            voucherMessage = 'Gagal memvalidasi kode promo.';
+            voucherMessage = 'Unable to validate the promo code. Please try again.';
         }
     }
 
@@ -395,7 +395,7 @@
                                             class="form-control text-uppercase {voucherState === 'valid' ? 'is-valid' : voucherState === 'invalid' ? 'is-invalid' : ''}"
                                             id="voucher_code"
                                             bind:value={form.voucher_code}
-                                            placeholder="Masukkan kode promo"
+                                            placeholder="Enter promo code"
                                             maxlength="50"
                                             disabled={voucherState === 'loading' || voucherState === 'valid'}
                                         />
@@ -404,7 +404,7 @@
                                                 type="button"
                                                 class="btn btn-outline-secondary"
                                                 onclick={removeVoucher}
-                                                title="Hapus kode promo"
+                                                title="Remove promo code"
                                             >
                                                 <i class="ti ti-x"></i>
                                             </button>
@@ -468,7 +468,7 @@
                                     </div>
                                     {#if voucherDiscount > 0}
                                         <div class="d-flex justify-content-between mt-2 text-success">
-                                            <span>Diskon promo ({form.voucher_code})</span>
+                                            <span>Promo discount ({form.voucher_code})</span>
                                             <span class="fw-bold">-{formatRp(voucherDiscount)}</span>
                                         </div>
                                     {/if}

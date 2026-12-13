@@ -115,37 +115,37 @@
                     style="width: 110px; height: 110px; object-fit: cover; border: 4px solid var(--travhub-base, #e52029);"
                 />
                 <div class="text-center text-lg-start flex-grow-1">
-                    <span class="driver-profile-card__eyebrow">Driver Siwride</span>
+                    <span class="driver-profile-card__eyebrow">Siwride driver</span>
                     <h3 class="mb-1 fw-bold">{driver.name}</h3>
                     <p class="text-muted mb-3">
                         {#if driver.joined_at}
-                            <i class="ti ti-calendar me-1"></i>Bergabung sejak {driver.joined_at}
+                            <i class="ti ti-calendar me-1"></i>Member since {driver.joined_at}
                         {/if}
                     </p>
                     <p class="driver-profile-card__intro mb-0">
-                        Pilih layanan perjalanan yang sesuai dari driver ini dan lihat detail paketnya.
+                        Explore this driver’s travel services and view package details.
                     </p>
                 </div>
                 <a href="#driver-services" class="travhub-btn driver-profile-card__cta">
-                    <span>Lihat layanan</span>
+                    <span>View services</span>
                 </a>
                 <div class="driver-stats w-100">
                     <div class="driver-stat">
                         <i class="ti ti-list-check"></i>
-                        <div><strong>{driver.total_services}</strong><span>Layanan aktif</span></div>
+                        <div><strong>{driver.total_services}</strong><span>Active services</span></div>
                     </div>
                     <div class="driver-stat">
                         <i class="ti ti-circle-check"></i>
-                        <div><strong>{driver.completed_bookings}</strong><span>Trip selesai</span></div>
+                        <div><strong>{driver.completed_bookings}</strong><span>Completed trips</span></div>
                     </div>
                     <div class="driver-stat">
                         <i class="ti ti-clock"></i>
-                        <div><strong>{durationOptions || '-'}</strong><span>Pilihan durasi</span></div>
+                        <div><strong>{durationOptions || '-'}</strong><span>Duration options</span></div>
                     </div>
                     {#if lowestPrice !== null}
                         <div class="driver-stat">
                             <i class="ti ti-wallet"></i>
-                            <div><strong>{formatPrice(lowestPrice)}</strong><span>Harga mulai / orang</span></div>
+                            <div><strong>{formatPrice(lowestPrice)}</strong><span>From / person</span></div>
                         </div>
                     {/if}
                 </div>
@@ -168,7 +168,7 @@
                     Services by {driver.name}
                 </h3>
                 </div>
-                <p class="driver-services__count mb-1">{services.length} paket tersedia</p>
+                <p class="driver-services__count mb-1">{services.length} packages available</p>
             </div>
 
             <div class="row gutter-y-30">
@@ -217,7 +217,7 @@
                                     {#if service.min_pax || service.max_pax}
                                         <div class="small text-muted mb-2">
                                             <i class="ti ti-users me-1"></i>
-                                            {service.min_pax ?? 1}{service.max_pax ? `-${service.max_pax}` : ''} orang
+                                            {service.min_pax ?? 1}{service.max_pax ? `-${service.max_pax}` : ''} people
                                         </div>
                                     {/if}
                                     <p
@@ -248,7 +248,7 @@
                                         <span
                                             class="small fw-bold"
                                             style="color: var(--travhub-base, #e52029);"
-                                            >Detail <i
+                                            >Details <i
                                                 class="ti ti-arrow-right ms-1"
                                             ></i></span
                                         >
@@ -259,14 +259,14 @@
                     </div>
                 {:else}
                     <div class="col-12 text-center py-5 text-muted">
-                        Belum ada service yang dipublikasikan oleh driver ini.
+                        This driver has not published any services yet.
                     </div>
                 {/each}
             </div>
 
             <div class="text-center mt-5">
                 <a href="/catalog" class="travhub-btn"
-                    ><span>Jelajahi Semua Service</span></a
+                    ><span>Explore all services</span></a
                 >
             </div>
         </div>

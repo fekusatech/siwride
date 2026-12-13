@@ -22,7 +22,7 @@
 
     const rupiah = formatMoney;
     const heading = $derived(
-        promo.title ?? (promo.type === 'percent' ? `Diskon ${promo.value}%` : `Diskon ${rupiah(promo.value)}`),
+        promo.title ?? (promo.type === 'percent' ? `${promo.value}% off` : `${rupiah(promo.value)} off`),
     );
 
     async function copy() {
@@ -62,12 +62,12 @@
             <div class="row justify-content-center">
                 <div class="col-lg-8">
                     <ul class="list-unstyled mb-4">
-                        {#if promo.min_spend > 0}<li>Min. belanja {rupiah(promo.min_spend)}</li>{/if}
-                        {#if promo.type === 'percent' && promo.max_discount}<li>Maks. diskon {rupiah(promo.max_discount)}</li>{/if}
+                        {#if promo.min_spend > 0}<li>Minimum spend: {rupiah(promo.min_spend)}</li>{/if}
+                        {#if promo.type === 'percent' && promo.max_discount}<li>Maximum discount: {rupiah(promo.max_discount)}</li>{/if}
                         <li>
                             {promo.valid_until
-                                ? 'Berlaku s/d ' + new Date(promo.valid_until).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-                                : 'Tanpa batas waktu'}
+                                ? 'Valid until ' + new Date(promo.valid_until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+                                : 'No expiry date'}
                         </li>
                     </ul>
 
@@ -77,10 +77,10 @@
 
                     <button type="button" class="promo-code mt-4" onclick={copy}>
                         <span>{promo.code}</span>
-                        <small>{copied ? 'Tersalin!' : 'Salin kode'}</small>
+                        <small>{copied ? 'Copied!' : 'Copy code'}</small>
                     </button>
 
-                    <p class="mt-4"><a href="/booking" class="travhub-btn">Pesan Sekarang</a></p>
+                    <p class="mt-4"><a href="/booking" class="travhub-btn">Book now</a></p>
                 </div>
             </div>
         </div>

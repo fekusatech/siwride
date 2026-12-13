@@ -104,7 +104,7 @@
                                 </div>
                                 <div class="col-md-6">
                                     <small class="text-muted d-block">Date</small>
-                                    <span>{new Date(booking.booking_date).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}</span>
+                                    <span>{new Date(booking.booking_date).toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}</span>
                                 </div>
                                 <div class="col-md-6">
                                     <small class="text-muted d-block">Participants</small>
@@ -167,7 +167,7 @@
                         <div class="card border-0 shadow-sm rounded-3 mb-4">
                             <div class="card-body p-4 text-center text-muted py-4">
                                 <i class="fas fa-user-clock mb-2" style="font-size: 1.5rem;"></i>
-                                <div>Driver akan di-assign setelah pembayaran terkonfirmasi.</div>
+                                <div>A driver will be assigned once payment is confirmed.</div>
                             </div>
                         </div>
                     {/if}

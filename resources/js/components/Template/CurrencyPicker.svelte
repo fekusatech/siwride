@@ -1,24 +1,29 @@
 <script lang="ts">
-    import { untrack } from 'svelte';
     import { page, router } from '@inertiajs/svelte';
+    import { Info } from 'lucide-svelte';
+    import {
+        Tooltip,
+        TooltipContent,
+        TooltipProvider,
+        TooltipTrigger,
+    } from '@/components/ui/tooltip';
+    import { idrContext } from '@/lib/currency';
+    import type { CurrencyContext } from '@/lib/currency';
     import { update } from '@/routes/currency';
-    import { idrContext, type CurrencyContext } from '@/lib/currency';
 
     let processing = $state(false);
     let error = $state('');
+    let infoOpen = $state(false);
     const context = $derived(
         (page.props.currency as CurrencyContext) ?? idrContext,
     );
     const id = $props.id();
     const currencies: CurrencyContext['selected'][] = ['IDR', 'USD', 'GBP'];
-    let selected = $state(untrack(() => context.selected));
-
-    $effect(() => {
-        selected = context.selected;
-    });
+    let selected = $derived(context.selected);
 
     function showRequestError(): false {
         error = 'Unable to change currency. Please try again.';
+
         return false;
     }
 
@@ -47,15 +52,39 @@
     }
 </script>
 
-<fieldset
-    class="currency-picker"
-    disabled={processing}
-    aria-busy={processing}
-    aria-describedby={`${id}-help`}
->
-    <legend>Display currency</legend>
+<fieldset class="currency-picker" disabled={processing} aria-busy={processing}>
+    <legend>
+        <span class="currency-picker__heading">
+            Display currency
+            <TooltipProvider delayDuration={150}>
+                <Tooltip bind:open={infoOpen} disableCloseOnTriggerClick>
+                    <TooltipTrigger
+                        type="button"
+                        class="currency-picker__info"
+                        aria-label="About display currency"
+                        onclick={() => (infoOpen = !infoOpen)}
+                        ><Info size={15} aria-hidden="true" /></TooltipTrigger
+                    >
+                    <TooltipContent
+                        role="tooltip"
+                        side="bottom"
+                        align="end"
+                        class="max-w-[min(280px,calc(100vw-32px))] bg-slate-900 px-3 py-2 text-left text-xs leading-relaxed text-white"
+                    >
+                        USD/GBP are estimates. Payments in IDR.
+                        {#if currencies.some((currency) => !context.rates[currency])}
+                            <p class="mt-2 mb-0">
+                                Some currencies are unavailable while reference
+                                rates are missing or expired.
+                            </p>
+                        {/if}
+                    </TooltipContent>
+                </Tooltip>
+            </TooltipProvider>
+        </span>
+    </legend>
     <div class="currency-picker__options">
-        {#each currencies as currency}
+        {#each currencies as currency (currency)}
             <label
                 title={!context.rates[currency]
                     ? 'Reference rate unavailable'
@@ -73,16 +102,8 @@
             </label>
         {/each}
     </div>
-    <p id={`${id}-help`} class="currency-picker__help">
-        USD/GBP are estimates. Payments in IDR.
-    </p>
     <p class="currency-picker__status" aria-live="polite">
-        {#if processing}
-            Saving display currency…
-        {:else if currencies.some((currency) => !context.rates[currency])}
-            Some currencies are unavailable while reference rates are missing or
-            expired.
-        {/if}
+        {#if processing}Saving display currency…{/if}
     </p>
     {#if error}<p class="currency-picker__error" role="alert">{error}</p>{/if}
 </fieldset>
@@ -109,6 +130,34 @@
         line-height: 1.5;
     }
 
+    .currency-picker__heading {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .currency-picker :global(.currency-picker__info) {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 4px;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: #64748b;
+        cursor: pointer;
+    }
+
+    .currency-picker :global(.currency-picker__info:hover) {
+        color: #172033;
+        background: #f1f5f9;
+    }
+
+    .currency-picker :global(.currency-picker__info:focus-visible) {
+        outline: 2px solid var(--travhub-base, #d11f1f);
+        outline-offset: 2px;
+    }
+
     .currency-picker__options {
         display: inline-flex;
         gap: 4px;
@@ -132,7 +181,7 @@
         clip-path: inset(50%);
     }
 
-    span {
+    .currency-picker__options span {
         display: flex;
         min-width: 56px;
         min-height: 44px;
@@ -162,12 +211,11 @@
     }
 
     input:disabled + span,
-    .currency-picker:disabled span {
+    .currency-picker:disabled .currency-picker__options span {
         opacity: 0.5;
         cursor: not-allowed;
     }
 
-    .currency-picker__help,
     .currency-picker__status,
     .currency-picker__error {
         max-width: 260px;

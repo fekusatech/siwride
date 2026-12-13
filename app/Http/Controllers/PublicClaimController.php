@@ -40,21 +40,21 @@ class PublicClaimController extends Controller
 
         $driver = Driver::where('nid', $request->nid)->first();
         if (! $driver) {
-            return back()->withErrors(['nid' => 'NID tidak valid atau tidak ditemukan.']);
+            return back()->withErrors(['nid' => 'The driver code is invalid or could not be found.']);
         }
 
         if ($order->driver_id) {
-            return back()->with('error', 'Maaf, Order ini sudah dikonfirmasi oleh admin.');
+            return back()->with('error', 'This order has already been confirmed by an admin.');
         }
 
         if ($order->claimed_driver_id && $order->claimed_driver_id !== $driver->id) {
-            return back()->with('error', 'Maaf, Order ini sedang menunggu konfirmasi dari driver lain.');
+            return back()->with('error', 'This order is awaiting confirmation for another driver.');
         }
 
         $order->update([
             'claimed_driver_id' => $driver->id,
         ]);
 
-        return redirect()->route('orders.claim.show', $booking_code)->with('success', 'Claim berhasil dikirim! Menunggu konfirmasi admin.');
+        return redirect()->route('orders.claim.show', $booking_code)->with('success', 'Claim submitted successfully. Awaiting admin confirmation.');
     }
 }

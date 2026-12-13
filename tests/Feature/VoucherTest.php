@@ -40,7 +40,7 @@ it('rejects voucher below minimum spend with specific message', function () {
         app(VoucherService::class)->validate($voucher->code, 40000, $this->customer->email);
         $this->fail('Expected validation to throw');
     } catch (ValidationException $exception) {
-        expect($exception->errors()['voucher_code'][0])->toContain('Minimum pembelanjaan');
+        expect($exception->errors()['voucher_code'][0])->toContain('Minimum spend');
     }
 });
 
@@ -49,10 +49,10 @@ it('rejects expired and inactive vouchers', function () {
     $inactive = Voucher::factory()->create(['is_active' => false]);
 
     expect(fn () => app(VoucherService::class)->validate($expired->code, 200000, $this->customer->email))
-        ->toThrow(ValidationException::class, 'Voucher sudah kedaluwarsa.');
+        ->toThrow(ValidationException::class, 'This voucher has expired.');
 
     expect(fn () => app(VoucherService::class)->validate($inactive->code, 200000, $this->customer->email))
-        ->toThrow(ValidationException::class, 'Voucher tidak aktif.');
+        ->toThrow(ValidationException::class, 'This voucher is inactive.');
 });
 
 it('redeems a voucher atomically and increments used count once', function () {
@@ -83,7 +83,7 @@ it('throws when usage limit is already reached (race-safe guard)', function () {
     ]);
 
     expect(fn () => app(VoucherService::class)->redeem($voucher, $booking, $this->customer->email, 100000))
-        ->toThrow(ValidationException::class, 'Voucher sudah mencapai batas pemakaian.');
+        ->toThrow(ValidationException::class, 'The voucher usage limit has been reached.');
 });
 
 it('enforces per-user limit by email', function () {
@@ -98,7 +98,7 @@ it('enforces per-user limit by email', function () {
     app(VoucherService::class)->redeem($voucher, $booking, $this->customer->email, 100000);
 
     expect(fn () => app(VoucherService::class)->validate($voucher->code, 100000, $this->customer->email))
-        ->toThrow(ValidationException::class, 'Voucher sudah digunakan untuk email ini.');
+        ->toThrow(ValidationException::class, 'The voucher usage limit for this email has been reached.');
 });
 
 it('enforces per-user limit by email for guests without an account', function () {
@@ -114,7 +114,7 @@ it('enforces per-user limit by email for guests without an account', function ()
     app(VoucherService::class)->redeem($voucher, $booking, $guestEmail, 100000);
 
     expect(fn () => app(VoucherService::class)->validate($voucher->code, 100000, $guestEmail))
-        ->toThrow(ValidationException::class, 'Voucher sudah digunakan untuk email ini.')
+        ->toThrow(ValidationException::class, 'The voucher usage limit for this email has been reached.')
         ->and(fn () => app(VoucherService::class)->validate($voucher->code, 100000, 'other-'.$guestEmail))
         ->not->toThrow(ValidationException::class);
 });

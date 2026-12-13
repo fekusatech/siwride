@@ -97,12 +97,12 @@
             } else {
                 voucherState = 'invalid';
                 voucherDiscount = 0;
-                voucherMessage = data.message ?? 'Kode promo tidak valid.';
+                voucherMessage = data.message ?? 'Invalid promo code.';
             }
         } catch {
             voucherState = 'invalid';
             voucherDiscount = 0;
-            voucherMessage = 'Gagal memvalidasi kode promo. Coba lagi.';
+            voucherMessage = 'Unable to validate the promo code. Please try again.';
         }
     }
 
@@ -559,7 +559,7 @@
                                                   : ''}"
                                             id="voucher_code"
                                             bind:value={form.voucher_code}
-                                            placeholder="Masukkan kode promo"
+                                            placeholder="Enter promo code"
                                             maxlength="20"
                                             disabled={voucherState ===
                                                 'loading' ||
@@ -570,7 +570,7 @@
                                                 type="button"
                                                 class="btn btn-outline-secondary"
                                                 onclick={removeVoucher}
-                                                title="Hapus kode promo"
+                                                title="Remove promo code"
                                             >
                                                 <i class="ti ti-x"></i>
                                             </button>
@@ -626,7 +626,7 @@
                                             class="d-flex justify-content-between mt-2 text-success"
                                         >
                                             <span
-                                                >Diskon promo ({form.voucher_code})</span
+                                                >Promo discount ({form.voucher_code})</span
                                             >
                                             <span class="fw-bold"
                                                 >-{formatRp(

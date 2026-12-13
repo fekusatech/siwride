@@ -46,7 +46,7 @@
                                 </div>
                                 <div class="col-6">
                                     <small class="text-muted d-block">Date</small>
-                                    <span>{new Date(booking.booking_date).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}</span>
+                                    <span>{new Date(booking.booking_date).toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}</span>
                                 </div>
                                 <div class="col-6">
                                     <small class="text-muted d-block">Participants</small>

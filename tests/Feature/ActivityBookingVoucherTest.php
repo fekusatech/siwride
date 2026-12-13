@@ -52,7 +52,7 @@ it('rejects an invalid voucher code via the endpoint', function () {
     ]);
 
     $response->assertStatus(422)
-        ->assertJson(['valid' => false]);
+        ->assertJson(['valid' => false, 'message' => 'Voucher code not found.']);
 });
 
 it('redeems a voucher against an activity booking and stores polymorphic booking_type', function () {

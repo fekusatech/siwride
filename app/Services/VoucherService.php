@@ -21,13 +21,13 @@ class VoucherService
 
         if ($voucher === null) {
             throw ValidationException::withMessages([
-                'voucher_code' => 'Kode voucher tidak ditemukan.',
+                'voucher_code' => 'Voucher code not found.',
             ]);
         }
 
         if (! $voucher->is_active) {
             throw ValidationException::withMessages([
-                'voucher_code' => 'Voucher tidak aktif.',
+                'voucher_code' => 'This voucher is inactive.',
             ]);
         }
 
@@ -35,25 +35,25 @@ class VoucherService
 
         if ($voucher->valid_from !== null && $now->lt($voucher->valid_from)) {
             throw ValidationException::withMessages([
-                'voucher_code' => 'Voucher belum berlaku.',
+                'voucher_code' => 'This voucher is not valid yet.',
             ]);
         }
 
         if ($voucher->valid_until !== null && $now->gt($voucher->valid_until)) {
             throw ValidationException::withMessages([
-                'voucher_code' => 'Voucher sudah kedaluwarsa.',
+                'voucher_code' => 'This voucher has expired.',
             ]);
         }
 
         if ($voucher->min_spend > 0 && bccomp((string) $subtotal, (string) $voucher->min_spend, 2) < 0) {
             throw ValidationException::withMessages([
-                'voucher_code' => 'Minimum pembelanjaan Rp '.number_format((float) $voucher->min_spend, 0, ',', '.').' belum terpenuhi.',
+                'voucher_code' => 'Minimum spend of IDR '.number_format((float) $voucher->min_spend, 0, '.', ',').' has not been met.',
             ]);
         }
 
         if ($voucher->usage_limit !== null && $voucher->used_count >= $voucher->usage_limit) {
             throw ValidationException::withMessages([
-                'voucher_code' => 'Voucher sudah mencapai batas pemakaian.',
+                'voucher_code' => 'The voucher usage limit has been reached.',
             ]);
         }
 
@@ -61,7 +61,7 @@ class VoucherService
             ->where('email', $email)
             ->count() >= $voucher->usage_limit_per_user) {
             throw ValidationException::withMessages([
-                'voucher_code' => 'Voucher sudah digunakan untuk email ini.',
+                'voucher_code' => 'The voucher usage limit for this email has been reached.',
             ]);
         }
 
@@ -107,7 +107,7 @@ class VoucherService
 
             if ($affected !== 1) {
                 throw ValidationException::withMessages([
-                    'voucher_code' => 'Voucher sudah mencapai batas pemakaian.',
+                    'voucher_code' => 'The voucher usage limit has been reached.',
                 ]);
             }
 
@@ -119,7 +119,7 @@ class VoucherService
                     ->count();
 
                 if ($count >= $voucher->usage_limit_per_user) {
-                    throw ValidationException::withMessages(['voucher_code' => 'Voucher sudah mencapai batas pemakaian untuk email ini.']);
+                    throw ValidationException::withMessages(['voucher_code' => 'The voucher usage limit for this email has been reached.']);
                 }
             }
 

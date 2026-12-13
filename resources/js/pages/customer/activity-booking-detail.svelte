@@ -107,7 +107,7 @@
                                     <div class="p-3 bg-light rounded-3">
                                         <small class="text-muted d-block">Date</small>
                                         <span class="fw-bold">
-                                            {new Date(booking.booking_date).toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
+                                            {new Date(booking.booking_date).toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
                                         </span>
                                     </div>
                                 </div>

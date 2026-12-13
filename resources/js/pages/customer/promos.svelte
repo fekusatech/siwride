@@ -58,7 +58,7 @@
     <section class="pt-120 pb-120">
         <div class="container">
             {#if promos.length === 0}
-                <p class="text-center">Belum ada promo aktif saat ini. Cek lagi nanti ya!</p>
+                <p class="text-center">There are no active promotions right now. Please check back later.</p>
             {:else}
                 <div class="row gy-4">
                     {#each promos as promo (promo.code)}
@@ -68,28 +68,28 @@
                                 {#if promo.title}<p class="fw-bold">{promo.title}</p>{/if}
                                 <ul class="list-unstyled promo-card__meta">
                                     {#if promo.min_spend > 0}
-                                        <li>Min. belanja {rupiah(promo.min_spend)}</li>
+                                        <li>Minimum spend: {rupiah(promo.min_spend)}</li>
                                     {/if}
                                     {#if promo.type === 'percent' && promo.max_discount}
-                                        <li>Maks. diskon {rupiah(promo.max_discount)}</li>
+                                        <li>Maximum discount: {rupiah(promo.max_discount)}</li>
                                     {/if}
                                     <li>
                                         {promo.valid_until
-                                            ? 'Berlaku s/d ' + new Date(promo.valid_until).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
-                                            : 'Tanpa batas waktu'}
+                                            ? 'Valid until ' + new Date(promo.valid_until).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
+                                            : 'No expiry date'}
                                     </li>
                                 </ul>
                                 <button type="button" class="promo-card__code" onclick={() => copy(promo.code)}>
                                     <span>{promo.code}</span>
-                                    <small>{copied === promo.code ? 'Tersalin!' : 'Salin'}</small>
+                                    <small>{copied === promo.code ? 'Copied!' : 'Copy'}</small>
                                 </button>
-                                <a href="/promos/{promo.code}" class="d-block mt-3 text-center">Lihat detail</a>
+                                <a href="/promos/{promo.code}" class="d-block mt-3 text-center">View details</a>
                             </div>
                         </div>
                     {/each}
                 </div>
                 <p class="text-center mt-5">
-                    <a href="/booking" class="travhub-btn">Pesan Sekarang</a>
+                    <a href="/booking" class="travhub-btn">Book now</a>
                 </p>
             {/if}
         </div>
