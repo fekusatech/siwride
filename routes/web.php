@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ActivityBookingController;
 use App\Http\Controllers\AppDownloadController;
+use App\Http\Controllers\Auth\PartnerAccountAuthController;
 use App\Http\Controllers\Auth\RegisteredDriverController;
 use App\Http\Controllers\CustomerVehicleController;
 use App\Http\Controllers\Driver\DashboardController as DriverDashboardController;
@@ -17,10 +18,12 @@ use App\Http\Controllers\DriverServiceBookingController;
 use App\Http\Controllers\DriverServiceListController;
 use App\Http\Controllers\LocationSearchController;
 use App\Http\Controllers\PartnerApplyController;
+use App\Http\Controllers\PartnerPortalController;
 use App\Http\Controllers\PublicClaimController;
 use App\Http\Controllers\PublicPartnerController;
 use App\Http\Controllers\PublicPromoController;
 use App\Http\Controllers\RideSharingController;
+use App\Http\Middleware\EnsurePartnerActive;
 use App\Models\Activity;
 use App\Models\DriverService;
 use App\Models\RideSharingCity;
@@ -84,8 +87,24 @@ Route::get('/dokumentasi', function () {
 Route::inertia('/drive-with-us', 'Public/DriveWithUs')->name('drive-with-us');
 
 Route::get('/become-partner', [PartnerApplyController::class, 'create'])->name('become-partner');
-Route::get('/become-partner/register', [PartnerApplyController::class, 'register'])->name('partners.register');
-Route::post('/become-partner', [PartnerApplyController::class, 'store'])->middleware('throttle:5,1')->name('partners.apply');
+Route::get('/become-partner/register', [PartnerApplyController::class, 'register'])->middleware('auth:partner')->name('partners.register');
+Route::post('/become-partner', [PartnerApplyController::class, 'store'])->middleware(['auth:partner', 'throttle:5,1'])->name('partners.apply');
+Route::prefix('agent')->name('agent.')->group(function () {
+    Route::get('register', [PartnerAccountAuthController::class, 'showRegistration'])->name('register');
+    Route::post('register', [PartnerAccountAuthController::class, 'register'])->middleware('throttle:5,1')->name('register.store');
+    Route::get('login', [PartnerAccountAuthController::class, 'showLogin'])->name('login');
+    Route::post('login', [PartnerAccountAuthController::class, 'login'])->middleware('throttle:5,1')->name('login.store');
+    Route::get('forgot-password', [PartnerAccountAuthController::class, 'showForgotPassword'])->name('password.request');
+    Route::post('forgot-password', [PartnerAccountAuthController::class, 'sendResetLink'])->middleware('throttle:5,1')->name('password.email');
+    Route::get('reset-password', [PartnerAccountAuthController::class, 'showResetPassword'])->name('password.reset');
+    Route::post('reset-password', [PartnerAccountAuthController::class, 'resetPassword'])->middleware('throttle:5,1')->name('password.update');
+    Route::middleware('auth:partner')->group(function () {
+        Route::get('/', [PartnerPortalController::class, 'index'])->name('dashboard');
+        Route::get('application', [PartnerPortalController::class, 'application'])->name('application');
+        Route::post('logout', [PartnerAccountAuthController::class, 'logout'])->name('logout');
+        Route::get('features/{feature}', [PartnerPortalController::class, 'feature'])->middleware(EnsurePartnerActive::class)->name('feature');
+    });
+});
 Route::get('/partners', [PublicPartnerController::class, 'index'])->name('partners.index');
 Route::get('/partners/{partner:slug}', [PublicPartnerController::class, 'show'])->name('partners.show');
 

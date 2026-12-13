@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Customer;
+use App\Models\PartnerAccount;
 use App\Models\User;
 
 return [
@@ -39,6 +40,7 @@ return [
     */
 
     'guards' => [
+        'partner' => ['driver' => 'session', 'provider' => 'partner_accounts'],
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
@@ -89,6 +91,7 @@ return [
     */
 
     'providers' => [
+        'partner_accounts' => ['driver' => 'eloquent', 'model' => PartnerAccount::class],
         'users' => [
             'driver' => 'eloquent',
             'model' => env('AUTH_MODEL', User::class),
@@ -125,6 +128,7 @@ return [
     */
 
     'passwords' => [
+        'partner_accounts' => ['provider' => 'partner_accounts', 'table' => 'partner_password_reset_tokens', 'expire' => 60, 'throttle' => 60],
         'users' => [
             'provider' => 'users',
             'table' => env('AUTH_PASSWORD_RESET_TOKEN_TABLE', 'password_reset_tokens'),

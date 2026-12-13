@@ -4,13 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StorePartnerApplicationRequest;
 use App\Models\Partner;
+use App\Models\PartnerAccount;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -19,20 +18,19 @@ class PartnerApplyController extends Controller
     /**
      * Show the public partner invitation page.
      */
-    public function create(): Response
+    public function create(Request $request): Response
     {
-        return Inertia::render('Public/BecomePartner');
+        return Inertia::render('Public/BecomePartner', ['hasPartnerAccount' => $request->user('partner') !== null]);
     }
 
-    public function register(Request $request): Response
+    public function register(Request $request): Response|RedirectResponse
     {
-        return Inertia::render('Public/PartnerRegister', [
-            'status' => $request->session()->get('status'),
-            'passwordRequirements' => [
-                ...Arr::only(Password::default()->appliedRules(), ['min', 'max', 'mixedCase', 'letters', 'numbers', 'symbols']),
-                'maxBytes' => config('hashing.driver', 'bcrypt') === 'bcrypt' ? 72 : null,
-            ],
-        ]);
+        $account = $request->user('partner');
+        if ($account->application()->exists()) {
+            return redirect()->route('agent.dashboard');
+        }
+
+        return Inertia::render('Public/PartnerRegister', ['account' => $account->only(['id', 'name', 'email'])]);
     }
 
     /**
@@ -40,24 +38,28 @@ class PartnerApplyController extends Controller
      */
     public function store(StorePartnerApplicationRequest $request): RedirectResponse
     {
-        $validated = $request->safe()->except('password_confirmation');
+        $validated = $request->validated();
         $paths = [];
 
         try {
-            foreach (['nik_image', 'nib_document', 'npwp_document'] as $field) {
-                unset($validated[$field]);
-                if ($request->hasFile($field)) {
-                    $path = $request->file($field)->store('partners/documents', 'local');
-                    if ($path === false) {
-                        throw new \RuntimeException('Gagal menyimpan dokumen pendaftaran.');
+            DB::transaction(function () use ($validated, $request, &$paths): void {
+                $account = PartnerAccount::whereKey($request->user('partner')->id)->lockForUpdate()->firstOrFail();
+                abort_if($account->application()->exists(), 403, 'Akun ini sudah memiliki pengajuan.');
+                foreach (['nik_image', 'nib_document', 'npwp_document'] as $field) {
+                    unset($validated[$field]);
+                    if ($request->hasFile($field)) {
+                        $path = $request->file($field)->store('partners/documents', 'local');
+                        if ($path === false) {
+                            throw new \RuntimeException('Gagal menyimpan dokumen pendaftaran.');
+                        }
+                        $paths[] = $path;
+                        $validated[$field] = $path;
                     }
-                    $paths[] = $path;
-                    $validated[$field] = $path;
                 }
-            }
-            DB::transaction(function () use ($validated): void {
                 Partner::create([
                     ...$validated,
+                    'partner_account_id' => $account->id,
+                    'email' => $account->email,
                     'slug' => $this->uniqueSlug($validated['name']),
                     'status' => Partner::STATUS_PENDING,
                     'approved_at' => null,
@@ -68,7 +70,7 @@ class PartnerApplyController extends Controller
             throw $exception;
         }
 
-        return redirect()->route('partners.register')
+        return redirect()->route('agent.dashboard')
             ->with('status', 'Pengajuan Anda telah diterima dan menunggu pemeriksaan admin.');
     }
 

@@ -1,18 +1,21 @@
 <?php
 
 use App\Models\Partner;
+use App\Models\PartnerAccount;
 use App\Models\User;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Validation\Rules\Password;
 
 beforeEach(function () {
     Storage::fake('local');
     Storage::fake('public');
     Http::fake();
+    $this->account = PartnerAccount::factory()->create(['email' => 'travel@example.com']);
+    $this->actingAs($this->account, 'partner');
+    Auth::shouldUse('web');
     $this->application = [
         'type' => 'travel', 'name' => 'Bali Travel', 'email' => 'travel@example.com',
         'phone' => '+62 812-3456-7890', 'password' => 'secret-pass', 'password_confirmation' => 'secret-pass',
@@ -26,16 +29,17 @@ beforeEach(function () {
 
 it('stores a complete travel application privately without trusting approval fields', function () {
     $this->post('/become-partner', [...$this->application, 'status' => 'active', 'approved_at' => now(), 'rejection_reason' => 'injected'])
-        ->assertSessionHasNoErrors()->assertRedirect('/become-partner/register')->assertSessionHas('status');
+        ->assertSessionHasNoErrors()->assertRedirect('/agent')->assertSessionHas('status');
     $partner = Partner::sole();
     expect($partner->status)->toBe('pending')->and($partner->approved_at)->toBeNull()
         ->and($partner->rejection_reason)->toBeNull()->and($partner->phone)->toBe('6281234567890')
-        ->and(Hash::check('secret-pass', $partner->password))->toBeTrue();
+        ->and($partner->password)->toBeNull()->and($partner->partner_account_id)->toBe($this->account->id);
     foreach (['nik_image', 'nib_document', 'npwp_document'] as $field) {
         Storage::disk('local')->assertExists($partner->{$field});
         Storage::disk('public')->assertMissing($partner->{$field});
     }
-    $this->assertGuest();
+    $this->assertAuthenticatedAs($this->account, 'partner');
+    $this->assertGuest('web');
 });
 
 it('requires each travel business field and document', function (string $field) {
@@ -43,7 +47,7 @@ it('requires each travel business field and document', function (string $field) 
     $this->post('/become-partner', $this->application)->assertSessionHasErrors($field);
     expect(Partner::count())->toBe(0);
     expect(Storage::disk('local')->allFiles())->toBeEmpty();
-})->with(['type', 'name', 'email', 'phone', 'password', 'password_confirmation', 'contact_name', 'business_address', 'operating_city', 'nik', 'nib', 'npwp', 'nik_image', 'nib_document', 'npwp_document']);
+})->with(['type', 'name', 'phone', 'contact_name', 'business_address', 'operating_city', 'nik', 'nib', 'npwp', 'nik_image', 'nib_document', 'npwp_document']);
 
 it('rejects duplicate whatsapp numbers in legacy formatting', function () {
     Partner::factory()->create(['phone' => '0812 3456 7890']);
@@ -60,11 +64,6 @@ it('rejects invalid documents', function (string $kind) {
     $this->post('/become-partner', $this->application)->assertSessionHasErrors('nib_document');
     expect(Partner::count())->toBe(0);
 })->with(['size', 'extension', 'content']);
-
-it('rejects mismatching passwords', function () {
-    $this->application['password_confirmation'] = 'different';
-    $this->post('/become-partner', $this->application)->assertSessionHasErrors('password');
-});
 
 it('accepts PDF legal documents', function () {
     $this->application['nib_document'] = UploadedFile::fake()->createWithContent('nib.pdf', "%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF");
@@ -95,15 +94,15 @@ it('only allows admins to download private documents', function () {
     Storage::disk('local')->put($partner->nik_image, '%PDF-private');
     $url = "/admin/partners/{$partner->id}/documents/nik_image";
     $this->get($url)->assertRedirect('/login-admin');
-    $this->actingAs(User::factory()->create(['role' => 'driver']))->get($url)->assertForbidden();
-    $this->actingAs(User::factory()->create(['role' => 'admin']))->get($url)->assertDownload('nik_image.pdf');
+    $this->actingAs(User::factory()->create(['role' => 'driver']), 'web')->get($url)->assertForbidden();
+    $this->actingAs(User::factory()->create(['role' => 'admin']), 'web')->get($url)->assertDownload('nik_image.pdf');
     $this->get("/admin/partners/{$partner->id}/documents/password")->assertNotFound();
     $this->get("/admin/partners/{$partner->id}/documents/nib_document")->assertNotFound();
 });
 
 it('requires a reason when rejecting travel applications through either admin endpoint', function () {
     $partner = Partner::factory()->travel()->create();
-    $this->actingAs(User::factory()->create(['role' => 'admin']))
+    $this->actingAs(User::factory()->create(['role' => 'admin']), 'web')
         ->patch("/admin/partners/{$partner->id}/reject")->assertSessionHasErrors('rejection_reason');
     $this->put("/admin/partners/{$partner->id}", [...$partner->only(['type', 'name', 'email', 'phone']), 'status' => 'rejected'])
         ->assertSessionHasErrors('rejection_reason');
@@ -158,7 +157,7 @@ it('limits public application submissions', function () {
 
 it('notifies a status change through the admin edit form', function () {
     $partner = Partner::factory()->travel()->create();
-    $this->actingAs(User::factory()->create(['role' => 'admin']))
+    $this->actingAs(User::factory()->create(['role' => 'admin']), 'web')
         ->put("/admin/partners/{$partner->id}", [...$partner->only(['type', 'name', 'email', 'phone']), 'status' => 'rejected', 'rejection_reason' => 'Dokumen belum valid'])
         ->assertSessionHasNoErrors()->assertRedirect();
     expect($partner->fresh()->rejection_reason)->toBe('Dokumen belum valid');
@@ -179,9 +178,6 @@ it('accepts documents at the 5 MB limit', function () {
 
 it('rejects malformed registration input', function (string $field, mixed $value) {
     $this->application[$field] = $value;
-    if ($field === 'password' && is_string($value)) {
-        $this->application['password_confirmation'] = $value;
-    }
     $this->post('/become-partner', $this->application)->assertSessionHasErrors($field);
     expect(Partner::count())->toBe(0)->and(Storage::disk('local')->allFiles())->toBeEmpty();
 })->with([
@@ -194,22 +190,12 @@ it('rejects malformed registration input', function (string $field, mixed $value
     'long city' => ['operating_city', str_repeat('a', 256)],
     'long address' => ['business_address', str_repeat('a', 2001)],
     'long description' => ['description', str_repeat('a', 2001)],
-    'invalid email' => ['email', 'invalid-email'],
-    'long email' => ['email', str_repeat('a', 245).'@example.com'],
-    'email array' => ['email', ['test@example.com']],
     'phone array' => ['phone', ['081234567890']],
     'phone letters' => ['phone', '0812abc567890'],
     'phone short' => ['phone', '123'],
     'phone long' => ['phone', '6281234567890123456'],
     'phone misplaced plus' => ['phone', '0812+34567890'],
     'phone excessive separators' => ['phone', '0812'.str_repeat(' ', 50).'34567890'],
-    'short password' => ['password', 'short'],
-    'blank password' => ['password', str_repeat(' ', 8)],
-    'password array' => ['password', ['secret-pass']],
-    'password null byte' => ['password', "secret\0pass"],
-    'password exceeds bcrypt bytes' => ['password', str_repeat('a', 73)],
-    'password unicode exceeds bcrypt bytes' => ['password', str_repeat('é', 37)],
-    'confirmation array' => ['password_confirmation', ['secret-pass']],
     'NIK letters' => ['nik', '123456789012345a'],
     'NIK too short' => ['nik', '123456789012345'],
     'NIK numeric instead of text' => ['nik', 1234567890123456],
@@ -262,28 +248,6 @@ it('accepts the text length boundaries and optional description', function (?str
     $this->post('/become-partner', $this->application)->assertSessionHasNoErrors();
     expect(Partner::sole()->description)->toBe($description === '' ? null : $description);
 })->with([null, '', str_repeat('a', 2000)]);
-
-it('exposes and enforces the configured password requirements', function () {
-    $default = Password::$defaultCallback;
-    Password::defaults(fn () => Password::min(12)->mixedCase()->letters()->numbers()->symbols());
-    try {
-        $this->get('/become-partner/register')->assertInertia(fn ($page) => $page
-            ->where('passwordRequirements.min', 12)->where('passwordRequirements.mixedCase', true)
-            ->where('passwordRequirements.numbers', true)->where('passwordRequirements.symbols', true));
-        $this->post('/become-partner', $this->application)->assertSessionHasErrors('password');
-        $this->application['password'] = $this->application['password_confirmation'] = 'Strong-Travel123!';
-        $this->post('/become-partner', $this->application)->assertSessionHasNoErrors();
-        expect(Partner::count())->toBe(1);
-    } finally {
-        Password::$defaultCallback = $default;
-    }
-});
-
-it('accepts passwords exactly at the bcrypt byte limit', function () {
-    $this->application['password'] = $this->application['password_confirmation'] = str_repeat('a', 72);
-    $this->post('/become-partner', $this->application)->assertSessionHasNoErrors();
-    expect(Hash::check(str_repeat('a', 72), Partner::sole()->password))->toBeTrue();
-});
 
 it('rejects a duplicate email after normalization', function () {
     Partner::factory()->create(['email' => 'travel@example.com']);

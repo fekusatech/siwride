@@ -5,6 +5,7 @@ namespace App\Models;
 use Database\Factories\PartnerFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
@@ -24,6 +25,7 @@ class Partner extends Model
     public const TYPE_GUIDE = 'guide';
 
     protected $fillable = [
+        'partner_account_id',
         'type',
         'name',
         'email',
@@ -41,6 +43,7 @@ class Partner extends Model
     ];
 
     protected $hidden = [
+        'partner_account_id',
         'password',
         'remember_token',
         'nik', 'nik_image', 'nib', 'npwp', 'nib_document', 'npwp_document',
@@ -64,6 +67,11 @@ class Partner extends Model
         $phone = preg_replace('/[+()\s.-]/', '', $phone);
 
         return str_starts_with($phone, '0') ? '62'.substr($phone, 1) : $phone;
+    }
+
+    public function account(): BelongsTo
+    {
+        return $this->belongsTo(PartnerAccount::class, 'partner_account_id');
     }
 
     public function orders(): HasMany

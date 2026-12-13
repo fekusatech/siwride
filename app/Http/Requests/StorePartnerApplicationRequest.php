@@ -5,13 +5,12 @@ namespace App\Http\Requests;
 use App\Models\Partner;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 
 class StorePartnerApplicationRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return true;
+        return $this->user('partner') !== null && ! $this->user('partner')->application()->exists();
     }
 
     protected function prepareForValidation(): void
@@ -19,9 +18,7 @@ class StorePartnerApplicationRequest extends FormRequest
         if (is_string($this->phone) && mb_strlen($this->phone) <= 50 && preg_match('/^\+?[0-9][0-9 ().-]*$/D', trim($this->phone))) {
             $this->merge(['phone' => Partner::normalizePhone($this->phone)]);
         }
-        if (is_string($this->email)) {
-            $this->merge(['email' => strtolower(trim($this->email))]);
-        }
+        $this->merge(['email' => $this->user('partner')?->email]);
     }
 
     /** @return array<string, mixed> */
@@ -42,12 +39,6 @@ class StorePartnerApplicationRequest extends FormRequest
                     }
                 }
             }],
-            'password' => ['bail', 'required', 'string', 'not_regex:/\x00/', function (string $attribute, mixed $value, \Closure $fail): void {
-                if (config('hashing.driver', 'bcrypt') === 'bcrypt' && strlen($value) > 72) {
-                    $fail('Kata sandi maksimal 72 byte; karakter khusus dapat memakai lebih dari satu byte.');
-                }
-            }, Password::default(), 'confirmed'],
-            'password_confirmation' => ['required', 'string'],
             'description' => ['nullable', 'string', 'max:2000'],
             'contact_name' => ['required', 'string', 'max:255'],
             'business_address' => ['required', 'string', 'max:2000'],

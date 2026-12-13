@@ -32,6 +32,10 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         $middleware->redirectGuestsTo(function ($request) {
+            if ($request->is('agent', 'agent/*', 'become-partner/register', 'become-partner')) {
+                return route('agent.login');
+            }
+
             if ($request->is('driver/*')) {
                 return route('driver.login');
             }

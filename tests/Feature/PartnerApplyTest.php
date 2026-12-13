@@ -1,11 +1,16 @@
 <?php
 
 use App\Models\Partner;
+use App\Models\PartnerAccount;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
     Storage::fake('local');
+    $this->account = PartnerAccount::factory()->create(['email' => 'apply@example.com']);
+    $this->actingAs($this->account, 'partner');
+    Auth::shouldUse('web');
     $this->application = [
         'type' => 'travel', 'name' => 'Bali Travel Co', 'contact_name' => 'Pemilik Travel',
         'business_address' => 'Jalan Bali 1', 'operating_city' => 'Denpasar',
@@ -25,7 +30,7 @@ it('renders the become-partner page', function () {
 });
 
 it('creates a pending partner application', function () {
-    $this->post('/become-partner', $this->application)->assertSessionHasNoErrors()->assertRedirect('/become-partner/register');
+    $this->post('/become-partner', $this->application)->assertSessionHasNoErrors()->assertRedirect('/agent');
 
     $this->assertDatabaseHas('partners', [
         'email' => 'apply@example.com',
@@ -37,7 +42,7 @@ it('creates a pending partner application', function () {
 });
 
 it('rejects duplicate partner email', function () {
-    Partner::factory()->create(['email' => 'taken@example.com']);
+    Partner::factory()->create(['email' => 'apply@example.com']);
 
     $this->post('/become-partner', [
         'type' => 'guide',
@@ -64,12 +69,12 @@ it('rejects invalid partner type', function () {
 
 it('renders a separate registration page', function () {
     $this->get('/become-partner/register')->assertOk()
-        ->assertInertia(fn ($page) => $page->component('Public/PartnerRegister')->where('status', null));
+        ->assertInertia(fn ($page) => $page->component('Public/PartnerRegister')->where('account.email', 'apply@example.com'));
 });
 
-it('shows confirmation on the registration page after submission', function () {
-    $this->followingRedirects()->post('/become-partner', $this->application)->assertInertia(fn ($page) => $page->component('Public/PartnerRegister')
-        ->where('status', 'Pengajuan Anda telah diterima dan menunggu pemeriksaan admin.'));
+it('shows application status in the portal after submission', function () {
+    $this->followingRedirects()->post('/become-partner', $this->application)->assertInertia(fn ($page) => $page->component('Public/PartnerPortal')
+        ->where('application.status', 'pending')->where('canUseFeatures', false));
 });
 
 it('rejects public guide registration even with complete documents', function () {

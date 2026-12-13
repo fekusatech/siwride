@@ -124,6 +124,7 @@ class PartnerController extends Controller
 
     private function notifyStatus(Partner $partner, WhatsAppService $wa): void
     {
+        $portalNote = $partner->type === Partner::TYPE_TRAVEL ? "\n\nLihat status pengajuan di portal agen: ".route('agent.dashboard') : '';
         if ($partner->status === Partner::STATUS_ACTIVE) {
             $typeLabel = $partner->type_label;
             $message = "Halo {$partner->name},\n\n"
@@ -131,7 +132,7 @@ class PartnerController extends Controller
                 ."Profil Anda sudah tampil di katalog publik:\n"
                 .route('partners.show', $partner->slug)."\n\n"
                 ."Silakan hubungi tim kami jika ada pertanyaan.\n"
-                .'Terima kasih sudah bergabung!';
+                .'Terima kasih sudah bergabung!'.$portalNote;
 
             $wa->sendPrivateMessage($partner->phone, $message);
 
@@ -142,7 +143,7 @@ class PartnerController extends Controller
                 ."Terima kasih sudah melamar sebagai {$partner->type_label} di Siwride. "
                 .'Untuk saat ini kami belum dapat melanjutkan aplikasi Anda. '
                 .($partner->rejection_reason ? "Alasan: {$partner->rejection_reason}\n\n" : "\n")
-                .'Terima kasih.'
+                .'Terima kasih.'.$portalNote
             );
 
         }
