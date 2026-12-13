@@ -41,6 +41,8 @@ class _LocationFieldState extends State<LocationField> {
   Timer? _debounce;
   List<LocationSuggestion> _suggestions = [];
   bool _loading = false;
+  int _searchId = 0;
+  String? _searchMessage;
   String? _selectedText;
 
   @override
@@ -60,7 +62,13 @@ class _LocationFieldState extends State<LocationField> {
 
   void _handleFocusChange() {
     if (!_focusNode.hasFocus) {
-      setState(() => _suggestions = []);
+      _debounce?.cancel();
+      _searchId++;
+      setState(() {
+        _suggestions = [];
+        _loading = false;
+        _searchMessage = null;
+      });
     }
   }
 
@@ -72,29 +80,37 @@ class _LocationFieldState extends State<LocationField> {
       _selectedText = null;
     }
     _debounce?.cancel();
-    if (value.trim().length < 2) {
-      setState(() => _suggestions = []);
-      return;
-    }
+    _searchId++;
+    setState(() {
+      _suggestions = [];
+      _searchMessage = null;
+      _loading = false;
+    });
+    if (value.trim().length < 2) return;
     _debounce = Timer(const Duration(milliseconds: 350), () => _search(value));
   }
 
   Future<void> _search(String query) async {
+    final searchId = _searchId;
     setState(() => _loading = true);
     try {
       final results = await widget.api.searchLocations(query);
-      if (!mounted) {
-        return;
-      }
-      setState(() => _suggestions = results);
+      if (!mounted || searchId != _searchId) return;
+      setState(() {
+        _suggestions = results;
+        _searchMessage = results.isEmpty
+            ? 'No locations found. Try a nearby landmark.'
+            : null;
+      });
     } catch (_) {
-      if (mounted) {
-        setState(() => _suggestions = []);
+      if (mounted && searchId == _searchId) {
+        setState(
+          () => _searchMessage =
+              'Search unavailable. Check your connection and try again.',
+        );
       }
     } finally {
-      if (mounted) {
-        setState(() => _loading = false);
-      }
+      if (mounted && searchId == _searchId) setState(() => _loading = false);
     }
   }
 
@@ -111,62 +127,75 @@ class _LocationFieldState extends State<LocationField> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextFormField(
-          controller: widget.controller,
-          focusNode: _focusNode,
-          onChanged: _handleChanged,
-          validator: widget.validator,
-          decoration: InputDecoration(
-            labelText: widget.label,
-            prefixIcon: Icon(widget.icon),
-            suffixIcon: _loading
-                ? const Padding(
-                    padding: EdgeInsets.all(14),
-                    child: SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+    return TextFieldTapRegion(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextFormField(
+            controller: widget.controller,
+            focusNode: _focusNode,
+            onChanged: _handleChanged,
+            textInputAction: TextInputAction.search,
+            validator: widget.validator,
+            decoration: InputDecoration(
+              labelText: widget.label,
+              hintText: 'Hotel, airport or address',
+              helperText: _searchMessage,
+              helperMaxLines: 3,
+              prefixIcon: Icon(widget.icon),
+              suffixIcon: _loading
+                  ? const Padding(
+                      padding: EdgeInsets.all(14),
+                      child: SizedBox.square(
+                        dimension: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : null,
+            ),
+          ),
+          if (_suggestions.isNotEmpty)
+            ExcludeFocus(
+              child: Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Material(
+                  color: Colors.white,
+                  clipBehavior: Clip.antiAlias,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    side: const BorderSide(color: AppColors.border),
+                  ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      itemCount: _suggestions.length,
+                      separatorBuilder: (context, index) =>
+                          const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final suggestion = _suggestions[index];
+                        return ListTile(
+                          leading: const Icon(
+                            Icons.location_on_outlined,
+                            color: AppColors.muted,
+                          ),
+                          title: Text(suggestion.name),
+                          subtitle: Text(
+                            suggestion.address,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => _select(suggestion),
+                        );
+                      },
                     ),
-                  )
-                : null,
-          ),
-        ),
-        if (_suggestions.isNotEmpty)
-          Container(
-            margin: const EdgeInsets.only(top: 6),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.border),
-            ),
-            constraints: const BoxConstraints(maxHeight: 220),
-            child: ListView.separated(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              itemCount: _suggestions.length,
-              separatorBuilder: (context, index) => const Divider(height: 1),
-              itemBuilder: (context, index) {
-                final suggestion = _suggestions[index];
-                return ListTile(
-                  dense: true,
-                  leading: const Icon(
-                    Icons.location_on_outlined,
-                    color: AppColors.muted,
                   ),
-                  title: Text(suggestion.name),
-                  subtitle: Text(
-                    suggestion.address,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () => _select(suggestion),
-                );
-              },
+                ),
+              ),
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }

@@ -8,6 +8,7 @@ import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'login_page.dart';
 import 'payment_webview_page.dart';
+import 'public_information_page.dart';
 
 class AccountPage extends StatefulWidget {
   const AccountPage({required this.auth, super.key});
@@ -83,21 +84,31 @@ class _AccountPageState extends State<AccountPage> {
     if (paymentUrl == null) {
       return;
     }
-    final success = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
         builder: (_) => PaymentWebViewPage(paymentUrl: paymentUrl),
       ),
     );
-    if (success == true) {
-      await _loadOrders();
-    }
+    if (mounted) await _loadOrders();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(title: const Text('Account')),
+      appBar: AppBar(
+        title: const Text('Account'),
+        actions: [
+          IconButton(
+            tooltip: 'About & support',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => const PublicInformationPage()),
+            ),
+          ),
+        ],
+      ),
       body: SafeArea(
         top: false,
         child: AnimatedBuilder(
@@ -361,9 +372,8 @@ class _OrderCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             '${booking.date}, ${booking.time}',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(fontSize: 12),
+            style: Theme.of(context).textTheme.bodyMedium
+                ?.copyWith(fontSize: 12),
           ),
           const SizedBox(height: 10),
           Row(

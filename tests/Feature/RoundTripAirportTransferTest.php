@@ -171,11 +171,9 @@ it('charges round-trip extras on both legs', function () {
         'return_date' => now()->addDays(4)->toDateString(),
         'return_time' => '16:00',
         'vehicle_category_id' => $category->id,
-        'extras' => [
-            ['id' => 'baby_seat', 'label' => 'Baby Seat', 'price' => 1],
-        ],
+        'extra_ids' => ['baby_seat'],
     ];
-    $expectedExtras = [['id' => 'baby_seat', 'label' => 'Baby Seat', 'price' => 50000]];
+    $expectedExtras = [['label' => 'Baby Seat', 'price' => 50000]];
 
     $response = $this->post(route('orders.store'), $data);
     $response->assertSessionHasNoErrors();

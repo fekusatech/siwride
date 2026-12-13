@@ -21,7 +21,7 @@
         <h4>DOKU Settings</h4>
         <p class="alert alert-info">
             Aktivasi mengarahkan pembayaran booking web baru ke DOKU Checkout dalam IDR.
-            Jika dinonaktifkan, pembayaran menggunakan Xendit. Pembayaran lama tetap
+            Jika dinonaktifkan, pembayaran menggunakan penyedia pembayaran alternatif. Pembayaran lama tetap
             diproses oleh provider asal. Konfigurasikan notification URL di dashboard DOKU.
         </p>
         <Form

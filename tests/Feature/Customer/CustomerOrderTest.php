@@ -1,8 +1,10 @@
 <?php
 
 use App\Models\VehicleCategory;
-use Database\Seeders\VehicleCategorySeeder;
+use App\Services\CustomerOrderPaymentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -31,7 +33,15 @@ function postOrder(string $date, string $time): TestResponse
 }
 
 beforeEach(function () {
-    $this->seed(VehicleCategorySeeder::class);
+    $this->travelTo(now()->setTime(12, 0));
+    VehicleCategory::query()->create([
+        'slug' => 'booking-time-test', 'title' => 'Test vehicle', 'base_price' => 100000,
+        'price_per_km' => 1000, 'vehicle_type' => 'economy',
+    ]);
+    Mail::fake();
+    $this->mock(CustomerOrderPaymentService::class)
+        ->shouldReceive('createInvoice')
+        ->andReturn('https://checkout.xendit.co/example');
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -92,4 +102,38 @@ test('accepts any pickup time for a future date', function () {
     // An early-morning time on tomorrow would fail for today — but it's a future date.
     postOrder(now()->addDay()->format('Y-m-d'), '01:00')
         ->assertSessionDoesntHaveErrors(['time']);
+});
+
+it('applies the same pickup window to web and API submissions', function (string $clock, string $date, string $time, bool $invalid) {
+    $this->travelTo(Carbon::parse($clock));
+
+    foreach ([route('orders.store'), '/api/v1/customer/bookings'] as $url) {
+        $response = $this->postJson($url, ['date' => $date, 'time' => $time])
+            ->assertUnprocessable();
+
+        if ($invalid) {
+            $response->assertJsonValidationErrors(['time']);
+        } else {
+            $response->assertJsonMissingValidationErrors(['time']);
+        }
+    }
+})->with([
+    'inside grace period' => ['2026-12-07 12:01:00', '2026-12-07', '12:25', false],
+    'outside grace period' => ['2026-12-07 12:01:00', '2026-12-07', '12:24', true],
+    'past time near midnight' => ['2026-12-07 23:55:00', '2026-12-07', '22:30', true],
+    'next day before minimum' => ['2026-12-07 23:55:00', '2026-12-08', '00:14', true],
+    'next day at minimum' => ['2026-12-07 23:55:00', '2026-12-08', '00:15', false],
+    'invalid time format' => ['2026-12-07 12:01:00', '2026-12-07', '25:00', true],
+]);
+
+it('applies the website same-day return window to native and web bookings', function () {
+    $this->travelTo(Carbon::parse('2026-12-07 12:00'));
+    $draft = [
+        'date' => '2026-12-07', 'time' => '13:00', 'trip_type' => 'round_trip',
+        'return_date' => '2026-12-07', 'return_time' => '15:00',
+    ];
+    foreach ([route('orders.store'), '/api/v1/customer/bookings/native'] as $url) {
+        $this->postJson($url, $draft)->assertJsonValidationErrors(['return_time']);
+        $this->postJson($url, [...$draft, 'return_time' => '16:00'])->assertJsonMissingValidationErrors(['return_time']);
+    }
 });

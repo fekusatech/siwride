@@ -10,21 +10,9 @@
     import { formatTime12 } from '@/lib/pickupTime';
     import { formatMoney as formatRupiah } from '@/lib/currency';
 
-    const { order, paymentProvider = 'xendit' } = $props<{
+    const { order } = $props<{
         order: any;
-        paymentProvider?: 'doku' | 'xendit';
     }>();
-
-    // An existing payment link belongs to the provider that created it.
-    const paymentProviderName = $derived(
-        order.payment_method === 'DOKU Checkout'
-            ? 'DOKU'
-            : order.payment_method === 'Xendit Invoice'
-              ? 'Xendit'
-              : paymentProvider === 'doku'
-                ? 'DOKU'
-                : 'Xendit',
-    );
 
     let paymentResult = $state<'success' | 'failed' | null>(null);
 
@@ -286,8 +274,7 @@
             if (response.ok && data.payment_url) {
                 window.location.href = data.payment_url;
             } else {
-                cancellationError = data.message ||
-                    "We couldn't open the payment page. Please try again or contact us.";
+                cancellationError = 'Unable to start payment. Please try again or contact support.';
                 isRetrying = false;
             }
         } catch (error) {
@@ -664,8 +651,8 @@
                                             class="btn-pay-now"
                                             style="background:var(--travhub-base); color:white; padding:10px 20px; border-radius:8px; text-decoration:none; font-weight:700;"
                                         >
-                                            Pay Now with {paymentProviderName} <i
-                                                class="fas fa-arrow-right ml-1"
+                                            Pay Now / Change Payment Method <i
+                                                class="fas fa-external-link-alt ml-1"
                                             ></i>
                                         </a>
                                     {:else}
@@ -822,7 +809,7 @@
                                     style="color:var(--travhub-base);"
                                 ></i>
                                 Payment Method:
-                                <strong>{order.payment_method}</strong>
+                                <strong>{order.payment_method?.replace(/xendit(?: invoice)?/gi, 'Online Payment')}</strong>
                             </div>
                         {/if}
                     </div>

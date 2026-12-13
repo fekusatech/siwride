@@ -58,3 +58,11 @@ it('returns locations with address field', function () {
             });
     });
 });
+
+it('returns ride locations through the native booking API', function () {
+    $city = RideSharingCity::create(['name' => 'Kuta', 'address' => 'Jl. Pantai Kuta']);
+
+    $this->getJson('/api/v1/customer/services/ride-sharing')->assertOk()
+        ->assertJsonPath('data.locations.0.id', $city->id)
+        ->assertJsonPath('data.routes', []);
+});

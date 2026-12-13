@@ -6,10 +6,26 @@ use App\Models\Customer;
 use App\Models\Order;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class CustomerTransferBookingService
 {
-    public function __construct(private CustomerTransferPricingService $pricing) {}
+    public function __construct(private CustomerTransferPricingService $pricing, private BookingExtras $extras) {}
+
+    public function pending(Customer $customer, string $pickup, string $dropoff, string $date, ?int $vehicleId): ?Order
+    {
+        return $customer->orders()
+            ->where('status', 'pending')
+            ->where('payment_status', 'pending')
+            ->where('is_return_trip', false)
+            ->where('trip_type', '!=', 'sharing_ride')
+            ->when($pickup !== '', fn ($query) => $query->where('pickup_address', 'like', '%'.$pickup.'%'))
+            ->when($dropoff !== '', fn ($query) => $query->where('dropoff_address', 'like', '%'.$dropoff.'%'))
+            ->when($date !== '', fn ($query) => $query->whereDate('date', $date))
+            ->when($vehicleId !== null, fn ($query) => $query->where('vehicle_category_id', $vehicleId))
+            ->where('created_at', '>=', now()->subHours(24))
+            ->latest()->first();
+    }
 
     /**
      * @param  array<string, mixed>  $data
@@ -38,6 +54,20 @@ class CustomerTransferBookingService
                 $estimate,
                 (int) $data['vehicle_category_id'],
             );
+
+            $data['extras'] = $this->extras->resolve($data['extra_ids'] ?? []);
+            $oneLegPrice += array_sum(array_column($data['extras'], 'price'));
+            if (isset($data['expected_total'])) {
+                $oneLegPrice = round($oneLegPrice);
+                $total = $oneLegPrice * ($data['trip_type'] === 'round_trip' ? 2 : 1);
+                if ((float) $data['expected_total'] !== $total) {
+                    throw ValidationException::withMessages(['expected_total' => 'The booking price changed. Review the latest price before paying.']);
+                }
+            }
+
+            if ($oneLegPrice <= 0) {
+                throw ValidationException::withMessages(['vehicle_category_id' => 'The amount due must be at least Rp1.']);
+            }
 
             $order = $this->createOrder($data, $customer, $oneLegPrice, $estimate['distance_km']);
 
@@ -97,6 +127,7 @@ class CustomerTransferBookingService
             'distance_km' => $distance,
             'passengers' => $data['passengers'],
             'notes' => $data['notes'] ?? null,
+            'extras' => $data['extras'] ?: null,
             'vehicle_category_id' => $data['vehicle_category_id'],
             'price' => $price,
             'parking_gas_fee' => 0,

@@ -30,7 +30,7 @@
         vehicle_type: string;
     }
 
-    let { transfer, vehicleCategory, paymentProvider = 'xendit' } = $props<{
+    let { transfer, vehicleCategory } = $props<{
         transfer: {
             pickup: string;
             dropoff: string;
@@ -46,10 +46,8 @@
             dropoff_lng?: number | string | null;
         };
         vehicleCategory: VehicleCategory | null;
-        paymentProvider?: 'doku' | 'xendit';
     }>();
 
-    const providerName = $derived(paymentProvider === 'doku' ? 'DOKU' : 'Xendit');
     let stepError = $state('');
     let isValidatingEmail = $state(false);
     let emailError = $state('');
@@ -100,7 +98,7 @@
             : '',
         vehicle_type: vehicleCategory?.vehicle_type || '',
         notes: '',
-        extras: [] as { id: string; label: string; price: number }[],
+        extra_ids: [] as string[],
         flight_number: '',
         create_account: false,
         password: '',
@@ -115,10 +113,7 @@
 
     // Sync extras into form
     $effect(() => {
-        form.extras = selectedExtras.map((id) => {
-            const extra = EXTRAS.find((e) => e.id === id);
-            return { id, label: extra?.label ?? id, price: extra?.price ?? 0 };
-        });
+        form.extra_ids = selectedExtras;
     });
 
     // Pre-fill from auth customer — auto-fill when logged in
@@ -1033,7 +1028,7 @@
                                 </button>
 
                                 <p class="co-pay__legal">
-                                    You'll pay on {providerName}'s secure page. By paying you agree to our
+                                    You'll pay on our secure payment page. By paying you agree to our
                                     <a href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a>.
                                 </p>
 

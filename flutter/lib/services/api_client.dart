@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
@@ -16,22 +17,36 @@ class ApiClient {
   /// Bearer token for `/customer/auth/*`-issued sessions. Requests are sent
   /// without one (as guest bookings always have) until this is set.
   String? authToken;
+  String displayCurrency = 'IDR';
 
   Map<String, String> get _headers => {
     'Accept': 'application/json',
     'Content-Type': 'application/json',
+    'X-Display-Currency': displayCurrency,
     if (authToken != null) 'Authorization': 'Bearer $authToken',
   };
 
   Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) =>
       _send(() => _httpClient.get(_uri(path, query), headers: _headers));
 
+  static String newBookingKey() {
+    final random = Random.secure();
+    return List.generate(
+      16,
+      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ).join();
+  }
+
   Future<Map<String, dynamic>> post(
     String path, [
     Map<String, dynamic> body = const {},
+    String? bookingKey,
   ]) => _send(
-    () =>
-        _httpClient.post(_uri(path), headers: _headers, body: jsonEncode(body)),
+    () => _httpClient.post(
+      _uri(path),
+      headers: {..._headers, 'Idempotency-Key': ?bookingKey},
+      body: jsonEncode(body),
+    ),
   );
 
   Future<Map<String, dynamic>> put(

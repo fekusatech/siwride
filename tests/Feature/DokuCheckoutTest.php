@@ -7,9 +7,13 @@ use App\Models\DriverService;
 use App\Models\DriverServiceBooking;
 use App\Models\DriverWalletTransaction;
 use App\Models\Order;
+use App\Models\RideSharingCity;
+use App\Models\RideSharingRoute;
 use App\Models\Setting;
+use App\Models\VehicleCategory;
 use App\Models\Voucher;
 use App\Services\CustomerOrderPaymentService;
+use App\Services\CustomerTransferPricingService;
 use App\Services\DokuCheckout;
 use App\Services\DokuSignature;
 use App\Services\WhatsAppService;
@@ -155,4 +159,172 @@ it('rejects mismatched checkout responses without creating another payment', fun
     $order = Order::factory()->create();
     expect(fn () => app(DokuCheckout::class)->create($order, '100000', route('booking')))->toThrow(LogicException::class);
     expect(DB::table('doku_payments')->value('status'))->toBe('unknown');
+});
+
+it('quotes native service bookings without writes and confirms their deposit after a webhook', function (string $service) {
+    $this->mock(WhatsAppService::class)->shouldReceive('sendGroupMessage')->zeroOrMoreTimes();
+    Setting::setValue('dp_percent_default', '30');
+    $activity = $service === 'activities';
+    $product = $activity
+        ? Activity::factory()->create(['price_per_pax' => 100005, 'min_pax' => 1, 'is_active' => true])
+        : DriverService::factory()->create(['price_per_pax' => 100005, 'min_pax' => 1, 'status' => 'approved', 'dp_percent' => 30]);
+    $model = $activity ? ActivityBooking::class : DriverServiceBooking::class;
+    $payload = [
+        'booking_date' => now()->addDay()->toDateString(),
+        'pax' => 1,
+        'customer_name' => 'Native Customer',
+        'customer_email' => 'native@example.com',
+    ];
+
+    $this->getJson("/api/v1/customer/services/{$service}")->assertOk()->assertJsonPath('data.items.0.slug', $product->slug);
+
+    $path = "/api/v1/customer/services/{$service}/{$product->slug}";
+    $this->postJson($path.'/quote', $payload)->assertOk()
+        ->assertJsonPath('data.dp_amount', 30002)
+        ->assertJsonPath('data.remaining_cash', 70003);
+    expect($model::query()->count())->toBe(0);
+    Http::assertNothingSent();
+
+    $headers = ['Idempotency-Key' => str_repeat('a', 32)];
+    $result = $this->postJson($path.'/book', $payload, $headers)->assertCreated()
+        ->assertJsonPath('data.payment_url', 'https://sandbox.doku.com/checkout/test');
+    $code = $result->json('data.booking_code');
+    $this->postJson($path.'/book', $payload, $headers)->assertCreated()->assertJsonPath('data.booking_code', $code);
+    $this->postJson($path.'/book', [...$payload, 'notes' => 'different'], $headers)->assertConflict();
+    expect($model::query()->count())->toBe(1);
+    Http::assertSentCount(1);
+    $status = "/api/v1/customer/services/{$service}/{$code}/status";
+    $this->postJson($status, ['email' => 'other@example.com'])->assertNotFound();
+    $this->postJson($status, ['email' => $payload['customer_email']])->assertOk()->assertJsonPath('data.payment_status', 'pending');
+
+    $invoice = DB::table('doku_payments')->sole();
+    notifyDoku([
+        'order' => ['invoice_number' => $invoice->invoice_number, 'amount' => 30002, 'currency' => 'IDR'],
+        'transaction' => ['status' => 'SUCCESS'],
+    ])->assertOk();
+    $this->postJson($status, ['email' => $payload['customer_email']])->assertOk()->assertJsonPath('data.payment_status', 'paid');
+    Http::assertSent(fn ($request) => $request['order']['callback_url'] === route('api.customer.services.payment-return'));
+})->with(['activities', 'driver-services']);
+
+it('verifies a checkout notification after DOKU switches environment and secret', function () {
+    $order = Order::factory()->create();
+    app(DokuCheckout::class)->create($order, '100000', route('booking.show', $order->booking_code));
+    $invoice = DB::table('doku_payments')->sole();
+
+    config([
+        'services.doku.environment' => 'production',
+        'services.doku.client_id' => 'different-client',
+        'services.doku.secret_key' => 'different-secret',
+    ]);
+
+    notifyDoku([
+        'order' => ['invoice_number' => $invoice->invoice_number, 'amount' => 100000, 'currency' => 'IDR'],
+        'transaction' => ['status' => 'SUCCESS'],
+    ])->assertOk();
+
+    expect($order->refresh()->payment_status)->toBe('paid')
+        ->and($invoice->webhook_credential)->not->toBe('test-secret');
+});
+
+it('searches and books an active ride sharing schedule from Flutter', function () {
+    $vehicle = VehicleCategory::query()->create([
+        'slug' => 'shared-car', 'title' => 'Shared Car', 'base_price' => 100000,
+        'price_per_km' => 2000, 'vehicle_type' => 'economy',
+    ]);
+    $route = RideSharingRoute::query()->create(['name' => 'Kuta–Ubud', 'is_active' => true]);
+    $pickup = RideSharingCity::query()->create(['name' => 'Kuta', 'address' => 'Kuta address']);
+    $dropoff = RideSharingCity::query()->create(['name' => 'Ubud', 'address' => 'Ubud address']);
+    $date = now()->addDay();
+    $route->paths()->createMany([
+        ['city_id' => $pickup->id, 'sequence' => 1],
+        ['city_id' => $dropoff->id, 'sequence' => 2],
+    ]);
+    $schedule = $route->schedules()->create([
+        'vehicle_category_id' => $vehicle->id, 'days' => [$date->englishDayOfWeek],
+        'departure_times' => [$pickup->id => '09:00', $dropoff->id => '10:00'], 'quota' => 3, 'is_active' => true,
+    ]);
+    $schedule->prices()->create([
+        'route_id' => $route->id, 'from_city_id' => $pickup->id, 'to_city_id' => $dropoff->id,
+        'price' => 100000, 'is_active' => true,
+    ]);
+
+    $search = [
+        'pickup_location_id' => $pickup->id,
+        'dropoff_location_id' => $dropoff->id,
+        'date' => $date->toDateString(),
+    ];
+    $this->getJson('/api/v1/customer/services/ride-sharing?'.http_build_query($search))
+        ->assertOk()->assertJsonPath('data.routes.0.schedules.0.id', $schedule->id);
+    $this->postJson('/api/v1/customer/services/ride-sharing/book', [
+        ...$search, 'rs_route_id' => $route->id, 'rs_schedule_id' => $schedule->id,
+        'passengers' => 2, 'expected_total' => 200000, 'customer_name' => 'Ride Customer', 'email' => 'ride@example.com',
+    ])->assertCreated()->assertJsonPath('data.payment_url', 'https://sandbox.doku.com/checkout/test');
+    Http::assertSent(fn ($request) => $request['order']['amount'] === 200000);
+    $this->getJson('/api/v1/customer/services/ride-sharing?'.http_build_query($search))
+        ->assertOk()->assertJsonPath('data.routes.0.schedules.0.quota', 1);
+    $this->postJson('/api/v1/customer/services/ride-sharing/book', [
+        ...$search, 'rs_route_id' => $route->id, 'rs_schedule_id' => $schedule->id,
+        'passengers' => 2, 'customer_name' => 'Another Customer', 'email' => 'another@example.com',
+    ])->assertUnprocessable()->assertJsonValidationErrors('passengers');
+
+});
+
+it('charges trusted transfer extras once per leg through the native payment route', function () {
+    $vehicle = VehicleCategory::query()->create([
+        'slug' => 'transfer-car', 'title' => 'Transfer Car', 'base_price' => 200000,
+        'price_per_km' => 2000, 'vehicle_type' => 'economy',
+    ]);
+    $estimate = [
+        'distance_km' => 12.5, 'prices' => collect([['id' => $vehicle->id, 'estimated_price' => 200000.0]]),
+    ];
+    $this->mock(CustomerTransferPricingService::class)
+        ->shouldReceive('estimate')->once()->andReturn($estimate)
+        ->shouldReceive('priceForVehicle')->once()->with($estimate, $vehicle->id)->andReturn(200000.0);
+    Setting::setValue('booking_extras', json_encode([
+        ['id' => 'water', 'label' => 'Drinking water', 'price' => 20000],
+    ]));
+
+    $date = now()->addDay();
+    $this->postJson('/api/v1/customer/bookings/native', [
+        'customer_name' => 'Transfer Customer', 'email' => 'transfer@example.com',
+        'pickup_address' => 'Airport', 'dropoff_address' => 'Hotel',
+        'pickup_latitude' => -8.7, 'pickup_longitude' => 115.1,
+        'dropoff_latitude' => -8.5, 'dropoff_longitude' => 115.3,
+        'date' => $date->toDateString(), 'time' => '10:00',
+        'passengers' => 1, 'vehicle_category_id' => $vehicle->id,
+        'trip_type' => 'round_trip', 'return_date' => $date->addDay()->toDateString(), 'return_time' => '10:00',
+        'expected_total' => 440000, 'extra_ids' => ['water'],
+    ])->assertCreated()->assertJsonPath('payment_url', 'https://sandbox.doku.com/checkout/test');
+
+    expect(Order::query()->count())->toBe(2);
+    Http::assertSent(fn ($request) => $request['order']['amount'] === 440000);
+});
+
+it('checks an expired checkout with DOKU before creating a replacement', function () {
+    $order = Order::factory()->create();
+    app(DokuCheckout::class)->create($order, '100000', route('booking.show', $order->booking_code));
+    $payment = DB::table('doku_payments')->sole();
+
+    Http::swap(new Factory);
+    Http::preventStrayRequests();
+    Http::fake([
+        'api-sandbox.doku.com/orders/v1/status/*' => Http::response([
+            'order' => ['invoice_number' => $payment->invoice_number, 'amount' => '100000', 'currency' => 'IDR'],
+            'transaction' => ['status' => 'EXPIRED'],
+        ]),
+        'api-sandbox.doku.com/checkout/v1/payment' => fn ($request) => Http::response(['response' => [
+            'order' => $request['order'],
+            'payment' => ['url' => 'https://sandbox.doku.com/checkout/replacement'],
+        ]]),
+    ]);
+    $this->travel(61)->minutes();
+    $this->artisan('doku:reconcile', ['invoice' => $payment->invoice_number])
+        ->expectsOutput('DOKU status: EXPIRED')->assertSuccessful();
+
+    expect(DB::table('doku_payments')->where('id', $payment->id)->value('status'))->toBe('expired')
+        ->and($order->refresh()->payment_reference)->toBeNull();
+    Http::assertSent(fn ($request) => $request->method() === 'GET'
+        && str_ends_with($request->url(), '/orders/v1/status/'.$payment->invoice_number));
+    app(DokuCheckout::class)->create($order, '100000', route('booking.show', $order->booking_code));
+    expect(DB::table('doku_payments')->count())->toBe(2);
 });

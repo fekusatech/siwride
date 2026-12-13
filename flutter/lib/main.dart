@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'pages/password_reset_page.dart';
 import 'pages/splash_page.dart';
 import 'theme/app_theme.dart';
 
@@ -20,6 +21,18 @@ class SiwrideApp extends StatelessWidget {
       // doesn't partially invert under the system dark-mode setting.
       themeMode: ThemeMode.light,
       home: const SplashPage(),
+      onGenerateRoute: (settings) {
+        final uri = Uri.tryParse(settings.name ?? '');
+        if (uri?.path != '/customer/reset-password' ||
+            uri?.queryParameters['token'] == null ||
+            uri?.queryParameters['email'] == null) {
+          return null;
+        }
+        return MaterialPageRoute<void>(
+          settings: settings,
+          builder: (_) => PasswordResetPage(initialLink: uri.toString()),
+        );
+      },
     );
   }
 }

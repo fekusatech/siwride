@@ -82,7 +82,7 @@
                                 <ul class="mb-4" style="line-height: 1.8; color: #555;">
                                     <li>Processing and managing your ride bookings and itinerary.</li>
                                     <li>Connecting you with our vetted drivers to facilitate pickups and drop-offs.</li>
-                                    <li>Facilitating secure online payments and invoicing via authorized payment gateways (Xendit).</li>
+                                    <li>Facilitating secure online payments and invoicing via authorized payment gateways.</li>
                                     <li>Sending booking confirmations, trip status updates, and digital receipts.</li>
                                     <li>Responding to your inquiries and providing customer support.</li>
                                     <li>Improving our app performance, user interface, and overall service quality.</li>
@@ -92,7 +92,7 @@
                                 <p class="mb-4">
                                     We do not sell, rent, or trade your personal information. We may share limited data with trusted third parties solely to operate our services:
                                     <br />• <strong>Assigned Drivers:</strong> Your name, phone number, and pickup/dropoff points are shared with your assigned driver solely to execute your trip.
-                                    <br />• <strong>Payment Processors:</strong> We partner with Xendit to handle payment transactions securely. We do not store your credit card numbers or banking passwords on our servers.
+                                    <br />• <strong>Payment Processors:</strong> We partner with authorized payment processors to handle payment transactions securely. We do not store your credit card numbers or banking passwords on our servers.
                                 </p>
 
                                 <h4 class="mb-3">5. Data Security and Storage</h4>
