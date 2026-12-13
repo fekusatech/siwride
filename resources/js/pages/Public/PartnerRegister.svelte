@@ -12,6 +12,8 @@
     import { onMount, tick, untrack } from 'svelte';
     import { store } from '@/actions/App/Http/Controllers/PartnerApplyController';
     import AppHead from '@/components/AppHead.svelte';
+    import PartnerLanguageSwitcher from '@/components/PartnerLanguageSwitcher.svelte';
+    import { partnerLanguage, t } from '@/lib/partner-language.svelte';
     import { application as applicationRoute } from '@/routes/agent';
 
     let { account }: { account: { id: number; name: string; email: string } } =
@@ -54,58 +56,60 @@
         email: untrack(() => account.email),
         phone: '',
     });
-    const steps = [
+    const steps = $derived([
         [
-            'Profil usaha',
-            'Nama dan area layanan',
-            'Kenalkan agen travel dan layanan yang Anda tawarkan.',
+            t('Profil usaha'),
+            t('Nama dan area layanan'),
+            t('Kenalkan agen travel dan layanan yang Anda tawarkan.'),
         ],
         [
-            'Penanggung jawab',
-            'Kontak usaha',
-            'Lengkapi kontak penanggung jawab agen. Email menggunakan akun Anda.',
+            t('Penanggung jawab'),
+            t('Kontak usaha'),
+            t(
+                'Lengkapi kontak penanggung jawab agen. Email menggunakan akun Anda.',
+            ),
         ],
         [
-            'Legalitas usaha',
-            'NIB, NIK, dan NPWP',
-            'Masukkan nomor identitas sesuai dokumen usaha Anda.',
+            t('Legalitas usaha'),
+            t('NIB, NIK, dan NPWP'),
+            t('Masukkan nomor identitas sesuai dokumen usaha Anda.'),
         ],
         [
-            'Dokumen',
-            'Unggah berkas pendukung',
-            'Unggah NIB, KTP penanggung jawab, dan NPWP untuk pemeriksaan.',
+            t('Dokumen'),
+            t('Unggah berkas pendukung'),
+            t('Unggah NIB, KTP penanggung jawab, dan NPWP untuk pemeriksaan.'),
         ],
         [
-            'Periksa pengajuan',
-            'Pastikan semua sudah sesuai',
-            'Periksa kembali data sebelum dikirim ke tim Siwride.',
+            t('Periksa pengajuan'),
+            t('Pastikan semua sudah sesuai'),
+            t('Periksa kembali data sebelum dikirim ke tim Siwride.'),
         ],
-    ];
-    const businessFields = [
-        ['name', 'Nama agen travel'],
-        ['operating_city', 'Kota/kabupaten operasional'],
-        ['business_address', 'Alamat usaha'],
-    ] as const;
-    const accountFields = [
-        ['contact_name', 'Nama penanggung jawab', 'text', 'name'],
-        ['email', 'Email aktif', 'email', 'email'],
-        ['phone', 'Nomor WhatsApp', 'tel', 'tel'],
-    ] as const;
-    const legalFields = [
-        ['nib', 'Nomor NIB', '13 digit', '[0-9]{13}'],
-        ['nik', 'NIK penanggung jawab', '16 digit', '[0-9]{16}'],
+    ]);
+    const businessFields = $derived([
+        ['name', t('Nama agen travel')],
+        ['operating_city', t('Kota/kabupaten operasional')],
+        ['business_address', t('Alamat usaha')],
+    ] as const);
+    const accountFields = $derived([
+        ['contact_name', t('Nama penanggung jawab'), 'text', 'name'],
+        ['email', t('Email aktif'), 'email', 'email'],
+        ['phone', t('Nomor WhatsApp'), 'tel', 'tel'],
+    ] as const);
+    const legalFields = $derived([
+        ['nib', t('Nomor NIB'), t('13 digit'), '[0-9]{13}'],
+        ['nik', t('NIK penanggung jawab'), t('16 digit'), '[0-9]{16}'],
         [
             'npwp',
-            'Nomor NPWP',
-            '15 atau 16 digit, tanpa tanda baca',
+            t('Nomor NPWP'),
+            t('15 atau 16 digit, tanpa tanda baca'),
             '[0-9]{15,16}',
         ],
-    ] as const;
-    const documents = [
-        ['nib_document', 'Dokumen NIB'],
-        ['nik_image', 'KTP penanggung jawab'],
-        ['npwp_document', 'Dokumen NPWP'],
-    ] as const;
+    ] as const);
+    const documents = $derived([
+        ['nib_document', t('Dokumen NIB')],
+        ['nik_image', t('KTP penanggung jawab')],
+        ['npwp_document', t('Dokumen NPWP')],
+    ] as const);
     type Field = keyof ReturnType<typeof form.data>;
     type TextField = Exclude<Field, 'type' | (typeof documents)[number][0]>;
     const limits = $derived({
@@ -121,16 +125,16 @@
         npwp: 16,
     });
     const reviewGroups = $derived([
-        { title: 'Profil usaha', step: 0, fields: businessFields },
+        { title: t('Profil usaha'), step: 0, fields: businessFields },
         {
-            title: 'Penanggung jawab',
+            title: t('Penanggung jawab'),
             step: 1,
             fields: accountFields.map(
                 ([field, label]) => [field, label] as const,
             ),
         },
         {
-            title: 'Legalitas usaha',
+            title: t('Legalitas usaha'),
             step: 2,
             fields: legalFields.map(
                 ([field, label]) => [field, label] as const,
@@ -168,9 +172,9 @@
 
             form.phone = form.phone.replace(/(?!^)\+|[^0-9+]/g, '');
             hasDraft = true;
-            draftMessage = 'Draft dipulihkan. Lengkapi isian yang tersisa.';
+            draftMessage = t('Draft dipulihkan. Lengkapi isian yang tersisa.');
         } catch {
-            draftMessage = 'Draft tidak dapat dipulihkan di browser ini.';
+            draftMessage = t('Draft tidak dapat dipulihkan di browser ini.');
         }
     });
 
@@ -200,45 +204,52 @@
                 }),
             );
             hasDraft = true;
-            draftMessage = 'Draft tersimpan (7 hari).';
+            draftMessage = t('Draft tersimpan (7 hari).');
         } catch {
-            draftMessage =
-                'Draft gagal disimpan. Tetap buka halaman ini agar isian tidak hilang.';
+            draftMessage = t(
+                'Draft gagal disimpan. Tetap buka halaman ini agar isian tidak hilang.',
+            );
         }
     }
     function removeDraft(): void {
         try {
             localStorage.removeItem(draftKey);
             hasDraft = false;
-            draftMessage = 'Draft tersimpan dihapus. Isian saat ini tetap ada.';
+            draftMessage = t(
+                'Draft tersimpan dihapus. Isian saat ini tetap ada.',
+            );
         } catch {
-            draftMessage = 'Draft tidak dapat dihapus di browser ini.';
+            draftMessage = t('Draft tidak dapat dihapus di browser ini.');
         }
     }
     function documentError(file: File | null): string {
         if (!file) {
-            return 'Pilih dokumen yang akan diunggah.';
+            return t('Pilih dokumen yang akan diunggah.');
         }
 
         if (
             !/\.(pdf|jpe?g|png)$/i.test(file.name) ||
             !['application/pdf', 'image/jpeg', 'image/png'].includes(file.type)
         ) {
-            return 'Gunakan berkas PDF, JPG, atau PNG.';
+            return t('Gunakan berkas PDF, JPG, atau PNG.');
         }
 
         if (!file.size) {
-            return 'Berkas tidak boleh kosong.';
+            return t('Berkas tidak boleh kosong.');
         }
 
         return file.size > 5 * 1024 * 1024
-            ? 'Ukuran berkas maksimum 5 MB.'
+            ? t('Ukuran berkas maksimum 5 MB.')
             : '';
     }
     $effect(() => {
         const urls: Record<string, string> = {};
 
-        for (const [field] of documents) {
+        for (const field of [
+            'nib_document',
+            'nik_image',
+            'npwp_document',
+        ] as const) {
             const file = form[field];
 
             if (file && !documentError(file)) {
@@ -294,18 +305,18 @@
                 form[field as (typeof documents)[number][0]],
             );
         } else if (input.required && !value.trim()) {
-            message = 'Kolom ini wajib diisi.';
+            message = t('Kolom ini wajib diisi.');
         } else if (
             input.maxLength >= 0 &&
             [...input.value].length > input.maxLength
         ) {
-            message = `Maksimal ${input.maxLength} karakter.`;
+            message = t(`Maksimal ${input.maxLength} karakter.`);
         } else if (
             field === 'email' &&
             (input.validity.typeMismatch ||
                 !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value))
         ) {
-            message = 'Masukkan email lengkap, misalnya nama@usaha.com.';
+            message = t('Masukkan email lengkap, misalnya nama@usaha.com.');
         } else if (field === 'phone') {
             const digits = value.replace(/^\+/, '');
             const normalized = digits.startsWith('0')
@@ -316,15 +327,16 @@
                 !/^\+?[0-9]+$/.test(value) ||
                 !/^[1-9][0-9]{7,14}$/.test(normalized)
             ) {
-                message =
-                    'Masukkan nomor WhatsApp valid, misalnya 081234567890 atau +6281234567890.';
+                message = t(
+                    'Masukkan nomor WhatsApp valid, misalnya 081234567890 atau +6281234567890.',
+                );
             }
         } else if (field === 'nib' && !/^[0-9]{13}$/.test(value)) {
-            message = 'Nomor NIB harus tepat 13 digit.';
+            message = t('Nomor NIB harus tepat 13 digit.');
         } else if (field === 'nik' && !/^[0-9]{16}$/.test(value)) {
-            message = 'NIK harus tepat 16 digit.';
+            message = t('NIK harus tepat 16 digit.');
         } else if (field === 'npwp' && !/^[0-9]{15,16}$/.test(value)) {
-            message = 'Nomor NPWP harus 15 atau 16 digit.';
+            message = t('Nomor NPWP harus 15 atau 16 digit.');
         }
 
         if (message) {
@@ -372,7 +384,7 @@
         form[field] = input.value;
 
         if (hasDraft && draftFields.some((name) => name === field)) {
-            draftMessage = 'Ada perubahan belum disimpan.';
+            draftMessage = t('Ada perubahan belum disimpan.');
         }
 
         validateInput(input);
@@ -447,7 +459,9 @@
 {#snippet feedback(field: Field)}
     <div id={`${field}-feedback`} class="field-feedback" aria-live="polite">
         {#if form.errors[field]}<p class="field-error">
-                <AlertCircle size={14} aria-hidden="true" />{form.errors[field]}
+                <AlertCircle size={14} aria-hidden="true" />{t(
+                    form.errors[field],
+                )}
             </p>
         {:else if field in limits}<span class="character-count"
                 >{form[field] && typeof form[field] === 'string'
@@ -457,8 +471,8 @@
     </div>
 {/snippet}
 
-<AppHead title="Pendaftaran Agen Travel" />
-<main class="registration">
+<AppHead title={t('Pendaftaran Agen Travel')} />
+<main class="registration" lang={partnerLanguage.value}>
     <div class="registration-shell">
         <aside class="registration-sidebar">
             <div class="brand">
@@ -468,13 +482,15 @@
                     width="30"
                     height="30"
                 />
-                <div>SIWRIDE<span>Program kemitraan</span></div>
+                <div>SIWRIDE<span>{t('Program kemitraan')}</span></div>
             </div>
             <Link href={applicationRoute.url()} class="back-link"
-                ><ArrowLeft size={15} aria-hidden="true" /> Pengajuan agen</Link
+                ><ArrowLeft size={15} aria-hidden="true" />{t(
+                    'Pengajuan agen',
+                )}</Link
             >
-            <p class="sidebar-title">Daftarkan agen Anda</p>
-            <nav aria-label="Tahap pendaftaran" class="step-list">
+            <p class="sidebar-title">{t('Daftarkan agen Anda')}</p>
+            <nav aria-label={t('Tahap pendaftaran')} class="step-list">
                 {#each steps as [title, hint], index (title)}
                     <button
                         type="button"
@@ -503,24 +519,28 @@
                         class="draft-save"
                         disabled={form.processing}
                         onclick={saveDraft}
-                        ><Save size={16} aria-hidden="true" />Simpan draft</button
+                        ><Save size={16} aria-hidden="true" />{t(
+                            'Simpan draft',
+                        )}</button
                     >
                     {#if hasDraft}<button
                             type="button"
                             class="draft-delete"
-                            aria-label="Hapus draft tersimpan"
+                            aria-label={t('Hapus draft tersimpan')}
                             disabled={form.processing}
                             onclick={removeDraft}
                             ><X size={16} aria-hidden="true" /></button
                         >{/if}
                 </div>
                 <p>
-                    Disimpan di perangkat ini, tanpa sandi, nomor identitas, dan
-                    berkas.
+                    {t(
+                        'Disimpan di perangkat ini, tanpa sandi, nomor identitas, dan berkas.',
+                    )}
                 </p>
                 {#if draftMessage}<p class="draft-status" role="status">
-                        {draftMessage}
+                        {t(draftMessage)}
                     </p>{/if}
+                <PartnerLanguageSwitcher />
             </div>
         </aside>
         <section
@@ -530,7 +550,9 @@
         >
             <div class="form-heading">
                 <p class="eyebrow">
-                    PENDAFTARAN AGEN TRAVEL <span>LANGKAH {step + 1} / 5</span>
+                    {t('PENDAFTARAN AGEN TRAVEL')}<span
+                        >{t('LANGKAH')} {step + 1} / 5</span
+                    >
                 </p>
                 <h1 id="form-title" tabindex="-1" bind:this={heading}>
                     {steps[step][0]}
@@ -548,7 +570,7 @@
                     hidden={step !== 0}
                     disabled={step !== 0 || form.processing}
                 >
-                    <legend class="sr-only">Profil usaha</legend>
+                    <legend class="sr-only">{t('Profil usaha')}</legend>
                     {#each businessFields as [field, label] (field)}
                         <div class:full-width={field === 'business_address'}>
                             <label for={field}>{label} <span>*</span></label
@@ -568,8 +590,8 @@
                     {/each}
                     <div class="full-width">
                         <label for="description"
-                            >Tentang layanan Anda <span class="optional"
-                                >opsional</span
+                            >{t('Tentang layanan Anda')}<span class="optional"
+                                >{t('opsional')}</span
                             ></label
                         ><textarea
                             id="description"
@@ -581,7 +603,9 @@
                             oninput={inputChanged}
                             aria-invalid={!!form.errors.description}
                             aria-describedby="description-feedback"
-                            placeholder="Ceritakan layanan yang ditawarkan agen Anda."
+                            placeholder={t(
+                                'Ceritakan layanan yang ditawarkan agen Anda.',
+                            )}
                         ></textarea>
                         {@render feedback('description')}
                     </div>
@@ -591,7 +615,9 @@
                     hidden={step !== 1}
                     disabled={step !== 1 || form.processing}
                 >
-                    <legend class="sr-only">Penanggung jawab dan akun</legend>
+                    <legend class="sr-only"
+                        >{t('Penanggung jawab dan akun')}</legend
+                    >
                     {#each accountFields as [field, label, type, autocomplete] (field)}
                         <div>
                             <label for={field}>{label} <span>*</span></label>
@@ -624,7 +650,7 @@
                     hidden={step !== 2}
                     disabled={step !== 2 || form.processing}
                 >
-                    <legend class="sr-only">Legalitas usaha</legend>
+                    <legend class="sr-only">{t('Legalitas usaha')}</legend>
                     {#each legalFields as [field, label, hint, pattern] (field)}
                         <div>
                             <label for={field}>{label} <span>*</span></label
@@ -652,9 +678,9 @@
                     hidden={step !== 3}
                     disabled={step !== 3 || form.processing}
                 >
-                    <legend class="sr-only">Dokumen pendukung</legend>
+                    <legend class="sr-only">{t('Dokumen pendukung')}</legend>
                     <p id="upload-hint" class="privacy-note full-width">
-                        PDF, JPG, atau PNG. Maksimum 5 MB per berkas.
+                        {t('PDF, JPG, atau PNG. Maksimum 5 MB per berkas.')}
                     </p>
                     {#each documents as [field, label], index (field)}
                         <div
@@ -669,8 +695,8 @@
                             /><label for={field}>{label} <span>*</span></label
                             ><small
                                 >{form[field]
-                                    ? 'Berkas dipilih'
-                                    : `Dokumen ${index + 1} dari 3`}</small
+                                    ? t('Berkas dipilih')
+                                    : t(`Dokumen ${index + 1} dari 3`)}</small
                             ><input
                                 id={field}
                                 type="file"
@@ -684,7 +710,7 @@
                             {@render feedback(field)}
                             <p class="file-name">
                                 {form[field]?.name ||
-                                    'Belum ada berkas dipilih'}
+                                    t('Belum ada berkas dipilih')}
                             </p>
                         </div>
                     {/each}
@@ -702,7 +728,7 @@
                                         <button
                                             type="button"
                                             onclick={() => goTo(group.step)}
-                                            >Ubah<span class="sr-only">
+                                            >{t('Ubah')}<span class="sr-only">
                                                 {group.title.toLowerCase()}</span
                                             ></button
                                         >
@@ -717,7 +743,11 @@
                                     {#if group.step === 0 && form.description}<details
                                             class="review-description"
                                         >
-                                            <summary>Deskripsi layanan</summary>
+                                            <summary
+                                                >{t(
+                                                    'Deskripsi layanan',
+                                                )}</summary
+                                            >
                                             <p>{form.description}</p>
                                         </details>{/if}
                                 </section>
@@ -725,13 +755,13 @@
                         </div>
                         <section
                             class="review-documents"
-                            aria-label="Dokumen terunggah"
+                            aria-label={t('Dokumen terunggah')}
                         >
                             <div class="review-group-heading">
-                                <h2>Dokumen terunggah</h2>
+                                <h2>{t('Dokumen terunggah')}</h2>
                                 <button type="button" onclick={() => goTo(3)}
-                                    >Ubah<span class="sr-only">
-                                        dokumen</span
+                                    >{t('Ubah')}<span class="sr-only"
+                                        >{t('dokumen')}</span
                                     ></button
                                 >
                             </div>
@@ -755,38 +785,42 @@
                                     <span class="document-preview-copy"
                                         ><strong>{label}</strong><span
                                             >{form[field]?.name ||
-                                                'Belum diunggah'}</span
-                                        ><small>Lihat dokumen</small></span
+                                                t('Belum diunggah')}</span
+                                        ><small>{t('Lihat dokumen')}</small
+                                        ></span
                                     >
                                 </button>
                             {/each}
                             <p class="review-note">
-                                Pengajuan dikirim untuk pemeriksaan admin.
+                                {t(
+                                    'Pengajuan dikirim untuk pemeriksaan admin.',
+                                )}
                             </p>
                         </section>
                     </div>
                 {/if}
                 {#if form.progress}<progress
-                        aria-label="Progres unggahan"
+                        aria-label={t('Progres unggahan')}
                         value={form.progress.percentage}
                         max="100">{form.progress.percentage}%</progress
                     >{/if}
                 <div class="form-actions">
-                    <span class="required-note">* Wajib diisi</span
+                    <span class="required-note">{t('* Wajib diisi')}</span
                     >{#if step > 0}<button
                             type="button"
                             class="secondary-button"
                             disabled={form.processing}
-                            onclick={() => goTo(step - 1)}>Kembali</button
+                            onclick={() => goTo(step - 1)}
+                            >{t('Kembali')}</button
                         >{/if}<button
                         type="submit"
                         class="primary-button"
                         disabled={form.processing}
                         >{form.processing
-                            ? 'Mengirim…'
+                            ? t('Mengirim…')
                             : step === 4
-                              ? 'Kirim pengajuan'
-                              : 'Lanjutkan'}<ArrowRight
+                              ? t('Kirim pengajuan')
+                              : t('Lanjutkan')}<ArrowRight
                             size={17}
                             aria-hidden="true"
                         /></button
@@ -812,7 +846,7 @@
             <h2 id="preview-title">{preview.label}</h2>
             <button
                 type="button"
-                aria-label="Tutup preview dokumen"
+                aria-label={t('Tutup preview dokumen')}
                 onclick={() => previewDialog.close()}
                 ><X size={20} aria-hidden="true" /></button
             >
@@ -843,7 +877,7 @@
         grid-template-columns: 240px minmax(0, 1fr);
     }
     .registration-sidebar {
-        padding: 30px 20px;
+        padding: 20px;
         border-right: 1px solid #e0e3e6;
         background: #fff;
         color: #252a30;
@@ -892,13 +926,13 @@
     .step-list {
         display: grid;
         gap: 4px;
-        margin: 14px -10px 20px;
+        margin: 10px -10px 12px;
     }
     .step-list button {
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 8px 10px;
+        padding: 5px 10px;
         text-align: left;
         border: 1px solid transparent;
         background: transparent;

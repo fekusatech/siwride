@@ -96,7 +96,7 @@ test('partner pages validate input, restore safe drafts, and keep reached steps 
         };
         const waitFor = async (expression) => {
             for (let attempt = 0; attempt < 100; attempt++) {
-                if (await evaluate(expression)) {
+                if (await evaluate(`Boolean(${expression})`)) {
                     return;
                 }
 
@@ -149,13 +149,19 @@ test('partner pages validate input, restore safe drafts, and keep reached steps 
             await evaluate(
                 "[...document.querySelectorAll('.partner-button')].map(link => ({text:link.textContent.trim(),path:new URL(link.href).pathname}))",
             ),
-            Array(2).fill({ text: 'Daftarkan agen', path: '/agent/register' }),
+            Array(2).fill({
+                text: 'Register your agency',
+                path: '/agent/register',
+            }),
         );
         assert.deepEqual(
             await evaluate(
                 "[...document.querySelectorAll('.account-login a')].map(link => ({text:link.textContent.trim(),path:new URL(link.href).pathname}))",
             ),
-            Array(2).fill({ text: 'Masuk ke portal', path: '/agent/login' }),
+            Array(2).fill({
+                text: 'Sign in to the portal',
+                path: '/agent/login',
+            }),
         );
         assert.equal(
             await evaluate(
@@ -213,6 +219,65 @@ test('partner pages validate input, restore safe drafts, and keep reached steps 
             );
         await send('Page.navigate', { url: `${base}/agent/register` });
         await waitFor("document.querySelector('#password_confirmation')");
+        const switchLanguage = async (language) => {
+            await evaluate(
+                `document.querySelector('button[data-language="${language}"]').click()`,
+            );
+            await waitFor(`document.querySelector('[lang="${language}"]')`);
+            assert.equal(
+                await evaluate(
+                    `document.querySelector('button[data-language="${language}"]').getAttribute('aria-pressed')`,
+                ),
+                'true',
+            );
+            assert.equal(
+                await evaluate(
+                    `document.querySelector('select[aria-label="Language"]') === null`,
+                ),
+                true,
+            );
+            assert.equal(
+                await evaluate(
+                    `(() => { const toggle = document.querySelector('.language-switcher'); const sidebar = toggle.closest('aside'); return !sidebar.querySelector('nav') || Boolean(sidebar.querySelector('nav').compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING); })()`,
+                ),
+                true,
+            );
+        };
+        assert.equal(
+            await evaluate(
+                "document.querySelector('#account-title').textContent",
+            ),
+            'Create an agent account',
+        );
+        assert.equal(
+            await evaluate(
+                `(() => { const previous = document.activeElement; const button = document.querySelector('button[data-language="en"]'); button.focus(); const focused = document.activeElement === button; previous?.focus(); return focused; })()`,
+            ),
+            true,
+        );
+        await fill({ name: 'Preserved owner', email: 'preserved@example.com' });
+        await switchLanguage('id');
+        assert.equal(
+            await evaluate("document.querySelector('#name').value"),
+            'Preserved owner',
+        );
+        assert.equal(
+            await evaluate("document.querySelector('#email').value"),
+            'preserved@example.com',
+        );
+        await fill({ name: 'Pemilik Travel', email: '' });
+        await switchLanguage('en');
+        assert.ok(
+            await evaluate(
+                "document.querySelector('#email-feedback').textContent.includes('This field is required.')",
+            ),
+        );
+        await switchLanguage('id');
+        assert.ok(
+            await evaluate(
+                "document.querySelector('#email-feedback').textContent.includes('Kolom ini wajib diisi.')",
+            ),
+        );
         assert.ok(
             await evaluate(
                 "[...document.querySelectorAll('a')].some(link => new URL(link.href).pathname === '/agent/login' && link.textContent.trim() === 'Masuk ke portal')",
@@ -416,6 +481,40 @@ test('partner pages validate input, restore safe drafts, and keep reached steps 
             await waitFor(
                 `document.querySelector('h1')?.textContent.trim() === ${JSON.stringify(heading)}`,
             );
+            const english = {
+                'Profil usaha': 'Business profile',
+                'Penanggung jawab': 'Responsible person',
+                'Legalitas usaha': 'Business registration',
+                Dokumen: 'Documents',
+                'Periksa pengajuan': 'Review application',
+            };
+            await switchLanguage('en');
+            await waitFor(
+                `document.querySelector('h1')?.textContent.trim() === ${JSON.stringify(english[heading])}`,
+            );
+            assert.ok(
+                await evaluate(
+                    'document.documentElement.scrollHeight <= innerHeight + 1',
+                ),
+                `English ${heading} needs desktop scrolling`,
+            );
+            await screenshot(
+                `partner-step-${Object.keys(english).indexOf(heading)}-en`,
+            );
+
+            for (const width of [390, 320]) {
+                await viewport(width, 844);
+                assert.ok(
+                    await evaluate(
+                        'document.documentElement.scrollWidth <= innerWidth',
+                    ),
+                    `English ${heading} overflow at ${width}px`,
+                );
+            }
+
+            await viewport(1280, 720);
+
+            await switchLanguage('id');
         };
         const assertLayout = async (name) => {
             const activeInput = await evaluate(
@@ -759,6 +858,9 @@ test('partner pages validate input, restore safe drafts, and keep reached steps 
             ].sort(),
         );
         await assertLayout('Saved draft');
+        await switchLanguage('en');
+        await assertLayout('Saved draft English');
+        await switchLanguage('id');
         await send('Page.reload');
         await waitFor(
             "document.querySelector('.draft-status')?.textContent.includes('dipulihkan')",
@@ -814,6 +916,38 @@ test('partner pages validate input, restore safe drafts, and keep reached steps 
                 url: `${base}/agent?state=${state}`,
             });
             await waitFor("document.querySelector('.status-card')");
+            await switchLanguage('en');
+            assert.equal(
+                await evaluate(
+                    "document.querySelector('#status-title').textContent.trim()",
+                ),
+                {
+                    empty: 'Not submitted',
+                    pending: 'Under review',
+                    active: 'Approved',
+                    rejected: 'Rejected',
+                }[state],
+            );
+            assert.ok(
+                await evaluate(
+                    "document.querySelector('nav').textContent.includes('Overview') && document.querySelector('nav').textContent.includes('Application')",
+                ),
+            );
+            await screenshot(`partner-portal-${state}-en`);
+
+            for (const width of [390, 320]) {
+                await viewport(width, 844);
+                assert.ok(
+                    await evaluate(
+                        'document.documentElement.scrollWidth <= innerWidth',
+                    ),
+                    `English portal ${state} overflow at ${width}px`,
+                );
+            }
+
+            await viewport(1280, 720);
+            await switchLanguage('id');
+
             assert.equal(
                 await evaluate(
                     "document.querySelectorAll('nav button.locked:disabled').length",
@@ -997,6 +1131,124 @@ test('partner pages validate input, restore safe drafts, and keep reached steps 
                 ),
                 state === 'empty',
             );
+            assert.equal(
+                await evaluate(
+                    "document.querySelector('.overview-grid, .application-details, .progress-section')",
+                ),
+                null,
+            );
+            assert.equal(
+                await evaluate(
+                    "document.querySelectorAll('.review-timeline li').length",
+                ),
+                3,
+            );
+            assert.equal(
+                await evaluate(
+                    "document.querySelectorAll('.submitted-profile dd').length",
+                ),
+                state === 'empty' ? 0 : 6,
+            );
+            assert.equal(
+                await evaluate(
+                    "document.querySelectorAll('.preparation li').length",
+                ),
+                state === 'empty' ? 3 : 0,
+            );
+            assert.equal(
+                await evaluate(
+                    "Boolean(document.querySelector('.review-feedback'))",
+                ),
+                state === 'rejected',
+            );
+            if (state === 'rejected') {
+                assert.ok(
+                    await evaluate(
+                        "document.querySelector('.review-reason').textContent.includes('NIB tidak sesuai')",
+                    ),
+                );
+                assert.ok(
+                    await evaluate(
+                        "document.querySelector('.review-feedback a').getAttribute('href')",
+                    ),
+                );
+            }
+            if (state === 'pending') {
+                assert.ok(
+                    await evaluate(
+                        "document.querySelector('.review-timeline li:nth-child(2)').classList.contains('current')",
+                    ),
+                );
+                assert.ok(
+                    await evaluate(
+                        "document.querySelector('.tracker-note').textContent.includes('Tidak perlu mengirim ulang')",
+                    ),
+                );
+            }
+            if (state === 'active') {
+                assert.equal(
+                    await evaluate(
+                        "document.querySelectorAll('.review-timeline .complete').length",
+                    ),
+                    3,
+                );
+            }
+            assert.ok(
+                await evaluate(
+                    "[...document.querySelectorAll('.application-panel')].every(element => getComputedStyle(element).backgroundColor === 'rgb(255, 255, 255)' && getComputedStyle(element).boxShadow !== 'none')",
+                ),
+            );
+            await switchLanguage('en');
+            assert.equal(
+                await evaluate(
+                    "document.querySelector('#status-title').textContent.trim()",
+                ),
+                {
+                    empty: 'Not submitted',
+                    pending: 'Under review',
+                    rejected: 'Rejected',
+                    active: 'Approved',
+                }[state],
+            );
+            assert.ok(
+                await evaluate(
+                    "document.querySelector('#tracker-title').textContent.includes('Application progress')",
+                ),
+            );
+            assert.ok(
+                await evaluate(
+                    "document.querySelector('#submitted-title, #preparation-title').textContent.includes('Submitted information') || document.querySelector('#preparation-title')?.textContent.includes('Get your business details ready.')",
+                ),
+            );
+            await switchLanguage('id');
+            if (state !== 'empty') {
+                assert.ok(
+                    await evaluate(
+                        "[...document.querySelectorAll('.submitted-profile dd')].every(element => element.getBoundingClientRect().width >= 180)",
+                    ),
+                    'Submitted values have readable desktop width',
+                );
+            }
+            assert.ok(
+                await evaluate(`(() => {
+                const toggle = document.querySelector('.sidebar-language');
+                const account = document.querySelector('.sidebar-bottom > span');
+                const rect = toggle.getBoundingClientRect();
+                const label = toggle.querySelector('.language-switcher > span');
+                return rect.top >= 0 && rect.bottom <= innerHeight && rect.bottom <= account.getBoundingClientRect().top && label.textContent === 'Language' && label.getBoundingClientRect().height < 25;
+            })()`),
+                'Language toggle visible above account within desktop viewport',
+            );
+            await evaluate(
+                "window.scrollTo({top:document.body.scrollHeight,behavior:'instant'})",
+            );
+            assert.ok(
+                await evaluate(
+                    "document.querySelector('.sidebar-language').getBoundingClientRect().bottom <= innerHeight && document.querySelector('.sidebar-language').getBoundingClientRect().top >= 0",
+                ),
+                'Language toggle stays visible while application scrolls',
+            );
+            await evaluate("window.scrollTo({top:0,behavior:'instant'})");
             await screenshot(`partner-application-${state}`);
 
             for (const width of [390, 320]) {
@@ -1014,9 +1266,63 @@ test('partner pages validate input, restore safe drafts, and keep reached steps 
 
         await send('Page.navigate', { url: `${base}/agent/features/orders` });
         await waitFor(
-            "document.querySelector('#coming-soon-title')?.textContent.includes('Pesanan sedang disiapkan')",
+            "document.querySelector('#coming-soon-title')?.textContent.includes('sedang disiapkan')",
         );
         await screenshot('partner-portal-feature');
+        await send('Fetch.disable');
+        await switchLanguage('en');
+
+        for (const [path, english, indonesian] of [
+            [
+                '/agent/login',
+                'Sign in to the agent portal',
+                'Masuk ke portal agen',
+            ],
+            ['/agent/forgot-password', 'Forgot password?', 'Lupa kata sandi?'],
+            [
+                '/agent/reset-password',
+                'Set a new password',
+                'Buat kata sandi baru',
+            ],
+        ]) {
+            await send('Page.navigate', { url: `${base}${path}` });
+            await waitFor(
+                `document.querySelector('#account-title')?.textContent === ${JSON.stringify(english)}`,
+            );
+            await switchLanguage('id');
+            assert.equal(
+                await evaluate(
+                    "document.querySelector('#account-title').textContent",
+                ),
+                indonesian,
+            );
+            await switchLanguage('en');
+
+            for (const width of [1280, 390, 320]) {
+                await viewport(width, 844);
+                assert.ok(
+                    await evaluate(
+                        'document.documentElement.scrollWidth <= innerWidth',
+                    ),
+                    `${path} overflow at ${width}px`,
+                );
+            }
+
+            await viewport(1280, 720);
+        }
+
+        await switchLanguage('id');
+        await send('Page.navigate', { url: `${base}/become-partner` });
+        await waitFor(
+            "document.querySelector('.partner-button')?.textContent.trim() === 'Register your agency'",
+        );
+        assert.equal(
+            await evaluate(
+                "document.querySelector('.partner-landing').getAttribute('lang')",
+            ),
+            'en',
+        );
+
         assert.deepEqual(errors, []);
         // POST response is mocked; test never creates partner records.
     } finally {

@@ -17,6 +17,8 @@
     } from 'lucide-svelte';
     import { register } from '@/actions/App/Http/Controllers/PartnerApplyController';
     import AppHead from '@/components/AppHead.svelte';
+    import PartnerLanguageSwitcher from '@/components/PartnerLanguageSwitcher.svelte';
+    import { partnerLanguage, t } from '@/lib/partner-language.svelte';
     import { contact } from '@/routes';
     import {
         dashboard,
@@ -50,60 +52,69 @@
         section?: 'overview' | 'application';
     } = $props();
     let refreshing = $state(false);
-    const menus = [
+    const menus = $derived([
         {
             key: 'orders',
-            label: 'Pesanan',
+            label: t('Pesanan'),
             icon: ClipboardList,
-            description: 'Pengelolaan pesanan perjalanan untuk agen Anda.',
+            description: t('Pengelolaan pesanan perjalanan untuk agen Anda.'),
         },
         {
             key: 'services',
-            label: 'Layanan agen',
+            label: t('Layanan agen'),
             icon: Car,
-            description: 'Pengelolaan layanan perjalanan yang Anda tawarkan.',
+            description: t(
+                'Pengelolaan layanan perjalanan yang Anda tawarkan.',
+            ),
         },
         {
             key: 'team',
-            label: 'Tim',
+            label: t('Tim'),
             icon: Users,
-            description: 'Pengelolaan anggota tim agen Anda.',
+            description: t('Pengelolaan anggota tim agen Anda.'),
         },
         {
             key: 'reports',
-            label: 'Laporan',
+            label: t('Laporan'),
             icon: ChartNoAxesColumn,
-            description: 'Ringkasan aktivitas dan kinerja usaha Anda.',
+            description: t('Ringkasan aktivitas dan kinerja usaha Anda.'),
         },
-    ];
+    ]);
     const selected = $derived(menus.find((menu) => menu.key === feature));
     const statusLabel = $derived(
         !application
-            ? 'Belum diajukan'
+            ? t('Belum diajukan')
             : {
-                  pending: 'Menunggu pemeriksaan',
-                  active: 'Disetujui',
-                  rejected: 'Ditolak',
+                  pending: t('Menunggu pemeriksaan'),
+                  active: t('Disetujui'),
+                  rejected: t('Ditolak'),
               }[application.status],
     );
     const explanation = $derived(
         !application
-            ? 'Akun sudah siap. Lengkapi pengajuan agar usaha Anda dapat diperiksa tim Siwride.'
+            ? t(
+                  'Akun sudah siap. Lengkapi pengajuan agar usaha Anda dapat diperiksa tim Siwride.',
+              )
             : {
-                  pending:
+                  pending: t(
                       'Pengajuan berhasil dikirim. Tim Siwride sedang memeriksa data dan dokumen usaha Anda.',
-                  active: 'Agen Anda resmi disetujui sebagai mitra Siwride.',
-                  rejected:
+                  ),
+                  active: t('Agen Anda resmi disetujui sebagai mitra Siwride.'),
+                  rejected: t(
                       'Pengajuan belum disetujui. Baca alasan penolakan dan langkah tindak lanjutnya.',
+                  ),
               }[application.status],
     );
     function date(value: string): string {
         return (
-            new Intl.DateTimeFormat('id-ID', {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-                timeZone: 'Asia/Jakarta',
-            }).format(new Date(value)) + ' WIB'
+            new Intl.DateTimeFormat(
+                partnerLanguage.value === 'en' ? 'en-GB' : 'id-ID',
+                {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                    timeZone: 'Asia/Jakarta',
+                },
+            ).format(new Date(value)) + ' WIB'
         );
     }
     function refresh(): void {
@@ -117,12 +128,12 @@
 
 <AppHead
     title={selected
-        ? `${selected.label} · Portal Agen`
+        ? `${selected.label} · ${t('Portal Agen')}`
         : section === 'application'
-          ? 'Pengajuan Agen'
-          : 'Portal Agen'}
+          ? t('Pengajuan Agen')
+          : t('Portal Agen')}
 />
-<div class="portal">
+<div class="portal" lang={partnerLanguage.value}>
     <aside class="sidebar">
         <Link href={dashboard.url()} class="brand"
             ><img
@@ -130,67 +141,72 @@
                 alt=""
                 width="30"
                 height="30"
-            /><span>SIWRIDE<small>Portal agen travel</small></span></Link
+            /><span>SIWRIDE<small>{t('Portal agen travel')}</small></span></Link
         >
-        <nav aria-label="Menu portal agen">
+        <nav aria-label={t('Menu portal agen')}>
             <Link
                 href={dashboard.url()}
                 class={`nav-link ${!feature && section === 'overview' ? 'selected' : ''}`}
                 aria-current={!feature && section === 'overview'
                     ? 'page'
                     : undefined}
-                ><LayoutDashboard size={18} aria-hidden="true" />Ringkasan</Link
+                ><LayoutDashboard size={18} aria-hidden="true" />{t(
+                    'Ringkasan',
+                )}</Link
             >
             <Link
                 href={applicationRoute.url()}
                 class={`nav-link ${section === 'application' ? 'selected' : ''}`}
                 aria-current={section === 'application' ? 'page' : undefined}
                 ><FileText size={18} aria-hidden="true" /><span
-                    >Pengajuan<small
+                    >{t('Pengajuan')}<small
                         >{application
                             ? statusLabel
-                            : 'Daftarkan agen Anda'}</small
+                            : t('Daftarkan agen Anda')}</small
                     ></span
                 ></Link
             >
-            <p class="menu-label">KELOLA AGEN</p>
+            <p class="menu-label">{t('KELOLA AGEN')}</p>
             {#each menus as menu (menu.key)}
                 {#if canUseFeatures}<Link
                         href={featureRoute.url(menu.key)}
                         class={`nav-link ${feature === menu.key ? 'selected' : ''}`}
                         aria-current={feature === menu.key ? 'page' : undefined}
                         ><menu.icon size={18} aria-hidden="true" /><span
-                            >{menu.label}<small>Segera hadir</small></span
+                            >{menu.label}<small>{t('Segera hadir')}</small
+                            ></span
                         ></Link
                     >
                 {:else}<button
                         type="button"
                         class="nav-link locked"
                         disabled
-                        title="Tersedia setelah pengajuan disetujui"
+                        title={t('Tersedia setelah pengajuan disetujui')}
                         ><menu.icon size={18} aria-hidden="true" /><span
-                            >{menu.label}<small>Segera hadir</small></span
+                            >{menu.label}<small>{t('Segera hadir')}</small
+                            ></span
                         ><LockKeyhole size={13} aria-hidden="true" /></button
                     >{/if}
             {/each}
         </nav>
         <div class="sidebar-bottom">
+            <div class="sidebar-language"><PartnerLanguageSwitcher /></div>
             <span>{account.name}</span><small>{account.email}</small><button
                 type="button"
                 onclick={() => router.post(logout.url())}
-                ><LogOut size={16} aria-hidden="true" />Keluar</button
+                ><LogOut size={16} aria-hidden="true" />{t('Keluar')}</button
             >
         </div>
     </aside>
     <main>
         <header>
             <div>
-                <p class="eyebrow">PORTAL AGEN TRAVEL</p>
+                <p class="eyebrow">{t('PORTAL AGEN TRAVEL')}</p>
                 <h1>
                     {selected?.label ||
                         (section === 'application'
-                            ? 'Pengajuan agen'
-                            : 'Ringkasan kemitraan')}
+                            ? t('Pengajuan agen')
+                            : t('Ringkasan kemitraan'))}
                 </h1>
             </div>
             {#if !feature}<button
@@ -199,8 +215,8 @@
                     disabled={refreshing}
                     onclick={refresh}
                     ><RefreshCw size={15} aria-hidden="true" />{refreshing
-                        ? 'Memuat…'
-                        : 'Perbarui status'}</button
+                        ? t('Memuat…')
+                        : t('Perbarui status')}</button
                 >{/if}
         </header>
         {#if selected}
@@ -212,20 +228,287 @@
                         aria-hidden="true"
                     /></span
                 >
-                <p class="eyebrow">SEGERA HADIR</p>
+                <p class="eyebrow">{t('SEGERA HADIR')}</p>
                 <h2 id="coming-soon-title">
-                    {selected.label} sedang disiapkan.
+                    {selected.label}
+                    {t('sedang disiapkan.')}
                 </h2>
                 <p>
-                    {selected.description} Fitur ini belum tersedia untuk digunakan.
+                    {selected.description}
+                    {t('Fitur ini belum tersedia untuk digunakan.')}
                 </p>
                 <Link href={dashboard.url()} class="text-link"
-                    >Kembali ke ringkasan <ArrowRight
+                    >{t('Kembali ke ringkasan')}<ArrowRight
                         size={16}
                         aria-hidden="true"
                     /></Link
                 >
             </section>
+        {:else if section === 'application'}
+            <div class="application-page">
+                <section
+                    class="application-banner application-panel"
+                    aria-labelledby="status-title"
+                >
+                    <div>
+                        <p class="card-label">
+                            {application
+                                ? `${t('Pengajuan')} #${application.id}`
+                                : t('MULAI KEMITRAAN')}
+                        </p>
+                        <h2 id="status-title">{statusLabel}</h2>
+                        <p>{explanation}</p>
+                    </div>
+                    <span
+                        class="application-seal"
+                        class:approved={application?.status === 'active'}
+                        class:rejected={application?.status === 'rejected'}
+                    >
+                        {#if application?.status === 'active'}<Check
+                                size={28}
+                                aria-hidden="true"
+                            />
+                        {:else if application?.status === 'rejected'}<CircleX
+                                size={28}
+                                aria-hidden="true"
+                            />
+                        {:else if application}<Clock3
+                                size={28}
+                                aria-hidden="true"
+                            />
+                        {:else}<FileText size={28} aria-hidden="true" />{/if}
+                    </span>
+                </section>
+                <div class="application-columns">
+                    <div class="application-content">
+                        {#if application?.status === 'rejected'}
+                            <section
+                                class="application-panel review-feedback"
+                                aria-labelledby="feedback-title"
+                            >
+                                <p class="card-label">
+                                    {t('HASIL PEMERIKSAAN')}
+                                </p>
+                                <h2 id="feedback-title">
+                                    {t('Alasan penolakan')}
+                                </h2>
+                                <p class="review-reason">
+                                    {application.rejection_reason ||
+                                        t(
+                                            'Hubungi tim Siwride untuk rincian hasil pemeriksaan.',
+                                        )}
+                                </p>
+                                <p>
+                                    {t(
+                                        'Pengajuan ulang belum tersedia. Hubungi tim kami untuk tindak lanjut.',
+                                    )}
+                                </p>
+                                <Link href={contact.url()} class="next-link"
+                                    >{t('Hubungi tim Siwride')}<ArrowRight
+                                        size={16}
+                                        aria-hidden="true"
+                                    /></Link
+                                >
+                            </section>
+                        {/if}
+                        {#if application}
+                            <section
+                                class="application-panel submitted-profile"
+                                aria-labelledby="submitted-title"
+                            >
+                                <div class="application-section-heading">
+                                    <FileText size={22} aria-hidden="true" />
+                                    <div>
+                                        <h2 id="submitted-title">
+                                            {t('Data yang diajukan')}
+                                        </h2>
+                                        <p>
+                                            {t('Dikirim pada')}
+                                            {date(application.created_at)}
+                                        </p>
+                                    </div>
+                                </div>
+                                <h3>{t('Profil usaha')}</h3>
+                                <dl>
+                                    {#each [[t('Nama agen'), application.name], [t('Kota/kabupaten'), application.operating_city], [t('Alamat usaha'), application.business_address]] as [label, value] (label)}
+                                        <div>
+                                            <dt>{label}</dt>
+                                            <dd>{value || '—'}</dd>
+                                        </div>
+                                    {/each}
+                                </dl>
+                                <h3>{t('Penanggung jawab')}</h3>
+                                <dl>
+                                    {#each [[t('Nama lengkap'), application.contact_name], [t('Email'), application.email], [t('WhatsApp'), application.phone]] as [label, value] (label)}
+                                        <div>
+                                            <dt>{label}</dt>
+                                            <dd>{value || '—'}</dd>
+                                        </div>
+                                    {/each}
+                                </dl>
+                            </section>
+                        {:else}
+                            <section
+                                class="application-panel preparation"
+                                aria-labelledby="preparation-title"
+                            >
+                                <p class="card-label">
+                                    {t('SEBELUM MENGAJUKAN')}
+                                </p>
+                                <h2 id="preparation-title">
+                                    {t('Siapkan informasi dan dokumen usaha.')}
+                                </h2>
+                                <p>
+                                    {t(
+                                        'Lengkapi lima tahap formulir, lalu periksa kembali sebelum mengirim pengajuan.',
+                                    )}
+                                </p>
+                                <ul>
+                                    {#each [[t('Profil usaha'), t('Nama usaha, alamat, dan kota/kabupaten operasional.')], [t('Penanggung jawab'), t('Nama lengkap dan nomor WhatsApp yang dapat dihubungi.')], [t('Dokumen legalitas'), t('Nomor serta berkas NIB, KTP, dan NPWP. PDF, JPG, atau PNG, maksimal 5 MB per berkas.')]] as [title, description] (title)}
+                                        <li>
+                                            <FileText
+                                                size={20}
+                                                aria-hidden="true"
+                                            />
+                                            <div>
+                                                <h3>{title}</h3>
+                                                <p>{description}</p>
+                                            </div>
+                                        </li>
+                                    {/each}
+                                </ul>
+                                <div class="application-start">
+                                    <Link
+                                        href={register.url()}
+                                        class="primary-action"
+                                        >{t('Lengkapi pengajuan')}<ArrowRight
+                                            size={17}
+                                            aria-hidden="true"
+                                        /></Link
+                                    >
+                                    <p>
+                                        {t(
+                                            'Belum selesai? Simpan draft dan lanjutkan di perangkat yang sama.',
+                                        )}
+                                    </p>
+                                </div>
+                            </section>
+                        {/if}
+                    </div>
+                    <aside
+                        class="application-panel review-tracker"
+                        aria-labelledby="tracker-title"
+                    >
+                        <h2 id="tracker-title">{t('Progres pengajuan')}</h2>
+                        <ol class="review-timeline">
+                            <li
+                                class:complete={!!application}
+                                class:current={!application}
+                            >
+                                <span
+                                    >{#if application}<Check
+                                            size={16}
+                                            aria-hidden="true"
+                                        />{:else}1{/if}</span
+                                >
+                                <div>
+                                    <h3>
+                                        {application
+                                            ? t('Pengajuan dikirim')
+                                            : t('Lengkapi pengajuan')}
+                                    </h3>
+                                    <p>
+                                        {application
+                                            ? date(application.created_at)
+                                            : t(
+                                                  'Isi data usaha dan unggah dokumen.',
+                                              )}
+                                    </p>
+                                </div>
+                            </li>
+                            <li
+                                class:complete={application?.status ===
+                                    'active' ||
+                                    application?.status === 'rejected'}
+                                class:current={application?.status ===
+                                    'pending'}
+                            >
+                                <span
+                                    >{#if application && application.status !== 'pending'}<Check
+                                            size={16}
+                                            aria-hidden="true"
+                                        />{:else}2{/if}</span
+                                >
+                                <div>
+                                    <h3>{t('Pemeriksaan admin')}</h3>
+                                    <p>
+                                        {application?.status === 'pending'
+                                            ? t(
+                                                  'Tim Siwride sedang memeriksa pengajuan Anda.',
+                                              )
+                                            : application
+                                              ? t('Pemeriksaan selesai')
+                                              : t('Setelah pengajuan dikirim')}
+                                    </p>
+                                </div>
+                            </li>
+                            <li
+                                class:complete={application?.status ===
+                                    'active'}
+                                class:failed={application?.status ===
+                                    'rejected'}
+                            >
+                                <span
+                                    >{#if application?.status === 'active'}<Check
+                                            size={16}
+                                            aria-hidden="true"
+                                        />{:else if application?.status === 'rejected'}<CircleX
+                                            size={16}
+                                            aria-hidden="true"
+                                        />{:else}3{/if}</span
+                                >
+                                <div>
+                                    <h3>
+                                        {application?.status === 'active'
+                                            ? t('Agen disetujui')
+                                            : application?.status === 'rejected'
+                                              ? t('Pengajuan ditolak')
+                                              : t('Hasil pemeriksaan')}
+                                    </h3>
+                                    <p>
+                                        {application?.approved_at
+                                            ? date(application.approved_at)
+                                            : application?.status === 'rejected'
+                                              ? t(
+                                                    'Baca catatan pemeriksaan dan hubungi tim kami.',
+                                                )
+                                              : t(
+                                                    'Hasil akan tampil di portal dan dikirim melalui WhatsApp.',
+                                                )}
+                                    </p>
+                                </div>
+                            </li>
+                        </ol>
+                        {#if application?.status === 'pending'}
+                            <div class="tracker-note">
+                                <LockKeyhole size={18} aria-hidden="true" />
+                                <p>
+                                    {t(
+                                        'Tidak perlu mengirim ulang. Satu akun hanya memiliki satu pengajuan agen.',
+                                    )}
+                                </p>
+                            </div>
+                        {:else if application?.status === 'active'}
+                            <Link href={dashboard.url()} class="next-link"
+                                >{t('Kembali ke ringkasan')}<ArrowRight
+                                    size={16}
+                                    aria-hidden="true"
+                                /></Link
+                            >
+                        {/if}
+                    </aside>
+                </div>
+            </div>
         {:else}
             <div class="overview-grid">
                 <section
@@ -235,7 +518,7 @@
                     aria-labelledby="status-title"
                 >
                     <div class="status-heading">
-                        <p class="card-label">STATUS PENGAJUAN</p>
+                        <p class="card-label">{t('STATUS PENGAJUAN')}</p>
                         <span class="status-icon">
                             {#if application?.status === 'active'}<Check
                                     size={22}
@@ -254,72 +537,78 @@
                         <span>{application?.name || account.name}</span>
                         <small
                             >{application
-                                ? `Pengajuan #${application.id} · ${application.operating_city}`
-                                : 'Akun pemilik agen'}</small
+                                ? `${t('Pengajuan')} #${application.id} · ${application.operating_city}`
+                                : t('Akun pemilik agen')}</small
                         >
                     </div>
                 </section>
                 <section class="next-step" aria-labelledby="next-title">
-                    <p class="card-label">LANGKAH BERIKUTNYA</p>
+                    <p class="card-label">{t('LANGKAH BERIKUTNYA')}</p>
                     <h2 id="next-title">
                         {!application
-                            ? 'Lengkapi data usaha Anda.'
+                            ? t('Lengkapi data usaha Anda.')
                             : application.status === 'pending'
-                              ? 'Tunggu hasil pemeriksaan.'
+                              ? t('Tunggu hasil pemeriksaan.')
                               : application.status === 'rejected'
-                                ? 'Hubungi tim Siwride.'
-                                : 'Akun siap. Fitur segera hadir.'}
+                                ? t('Hubungi tim Siwride.')
+                                : t('Akun siap. Fitur segera hadir.')}
                     </h2>
                     {#if !application}
                         <p>
-                            Siapkan NIB, KTP penanggung jawab, dan NPWP. Anda
-                            dapat menyimpan draft selama mengisi formulir.
+                            {t(
+                                'Siapkan NIB, KTP penanggung jawab, dan NPWP. Anda dapat menyimpan draft selama mengisi formulir.',
+                            )}
                         </p>
                         <Link href={register.url()} class="primary-action"
-                            >Lengkapi pengajuan <ArrowRight
+                            >{t('Lengkapi pengajuan')}<ArrowRight
                                 size={17}
                                 aria-hidden="true"
                             /></Link
                         >
                     {:else if application.status === 'pending'}
                         <p>
-                            Tidak perlu mengirim ulang. Hasil pemeriksaan akan
-                            tampil di portal ini dan diberitahukan melalui
-                            WhatsApp.
+                            {t(
+                                'Tidak perlu mengirim ulang. Hasil pemeriksaan akan tampil di portal ini dan diberitahukan melalui WhatsApp.',
+                            )}
                         </p>
                         <div class="access-note">
                             <LockKeyhole size={16} aria-hidden="true" /><span
-                                >Menu agen terkunci sampai pengajuan disetujui.</span
+                                >{t(
+                                    'Menu agen terkunci sampai pengajuan disetujui.',
+                                )}</span
                             >
                         </div>
                     {:else if application.status === 'rejected'}
                         <div class="rejection-reason">
-                            <h3>Alasan penolakan</h3>
+                            <h3>{t('Alasan penolakan')}</h3>
                             <p>
                                 {application.rejection_reason ||
-                                    'Hubungi tim Siwride untuk rincian hasil pemeriksaan.'}
+                                    t(
+                                        'Hubungi tim Siwride untuk rincian hasil pemeriksaan.',
+                                    )}
                             </p>
                         </div>
                         <p>
-                            Pengajuan ulang belum tersedia. Hubungi tim kami
-                            untuk tindak lanjut.
+                            {t(
+                                'Pengajuan ulang belum tersedia. Hubungi tim kami untuk tindak lanjut.',
+                            )}
                         </p>
                         <Link href={contact.url()} class="next-link"
-                            >Hubungi tim Siwride <ArrowRight
+                            >{t('Hubungi tim Siwride')}<ArrowRight
                                 size={16}
                                 aria-hidden="true"
                             /></Link
                         >
                     {:else}
                         <p>
-                            Menu agen sudah terbuka. Pesanan, layanan, tim, dan
-                            laporan masih dalam pengembangan dan belum dapat
-                            digunakan.
+                            {t(
+                                'Menu agen sudah terbuka. Pesanan, layanan, tim, dan laporan masih dalam pengembangan dan belum dapat digunakan.',
+                            )}
                         </p>
                         <Link
                             href={featureRoute.url('orders')}
                             class="next-link"
-                            >Lihat ruang kerja agen <ArrowRight
+                            >{t('Lihat ruang kerja agen')}<ArrowRight
                                 size={16}
                                 aria-hidden="true"
                             /></Link
@@ -328,11 +617,18 @@
                 </section>
             </div>
             <section class="progress-section" aria-labelledby="progress-title">
-                <h2 id="progress-title">Progres kemitraan</h2>
-                <ol class="application-progress" aria-label="Progres pengajuan">
+                <h2 id="progress-title">{t('Progres kemitraan')}</h2>
+                <ol
+                    class="application-progress"
+                    aria-label={t('Progres pengajuan')}
+                >
                     <li class="done">
                         <span><Check size={14} aria-hidden="true" /></span>
-                        <div>Akun dibuat<small>Siap digunakan</small></div>
+                        <div>
+                            {t('Akun dibuat')}<small
+                                >{t('Siap digunakan')}</small
+                            >
+                        </div>
                     </li>
                     <li class:done={!!application} class:current={!application}>
                         <span
@@ -343,11 +639,11 @@
                         >
                         <div>
                             {application
-                                ? 'Pengajuan dikirim'
-                                : 'Lengkapi pengajuan'}<small
+                                ? t('Pengajuan dikirim')
+                                : t('Lengkapi pengajuan')}<small
                                 >{application
                                     ? date(application.created_at)
-                                    : 'Langkah Anda berikutnya'}</small
+                                    : t('Langkah Anda berikutnya')}</small
                             >
                         </div>
                     </li>
@@ -367,17 +663,17 @@
                         >
                         <div>
                             {application?.status === 'rejected'
-                                ? 'Pengajuan ditolak'
+                                ? t('Pengajuan ditolak')
                                 : application?.status === 'active'
-                                  ? 'Agen disetujui'
-                                  : 'Pemeriksaan admin'}<small
+                                  ? t('Agen disetujui')
+                                  : t('Pemeriksaan admin')}<small
                                 >{application?.approved_at
                                     ? date(application.approved_at)
                                     : application?.status === 'rejected'
-                                      ? 'Perlu tindak lanjut'
+                                      ? t('Perlu tindak lanjut')
                                       : application
-                                        ? 'Sedang berlangsung'
-                                        : 'Setelah pengajuan dikirim'}</small
+                                        ? t('Sedang berlangsung')
+                                        : t('Setelah pengajuan dikirim')}</small
                             >
                         </div>
                     </li>
@@ -388,17 +684,17 @@
                     <summary
                         ><span
                             ><strong>{application.name}</strong><small
-                                >Data pengajuan #{application.id}</small
+                                >{t('Data pengajuan')} #{application.id}</small
                             ></span
                         ><span class="details-toggle"
-                            >Lihat rincian <ArrowRight
+                            >{t('Lihat rincian')}<ArrowRight
                                 size={16}
                                 aria-hidden="true"
                             /></span
                         ></summary
                     >
                     <dl>
-                        {#each [['Nama agen', application.name], ['Penanggung jawab', application.contact_name], ['Email', application.email], ['WhatsApp', application.phone], ['Kota/kabupaten', application.operating_city], ['Alamat usaha', application.business_address]] as [label, value] (label)}<div
+                        {#each [[t('Nama agen'), application.name], [t('Penanggung jawab'), application.contact_name], [t('Email'), application.email], [t('WhatsApp'), application.phone], [t('Kota/kabupaten'), application.operating_city], [t('Alamat usaha'), application.business_address]] as [label, value] (label)}<div
                             >
                                 <dt>{label}</dt>
                                 <dd>{value || '—'}</dd>
@@ -411,8 +707,10 @@
                     aria-labelledby="upcoming-title"
                 >
                     <div class="section-title">
-                        <h2 id="upcoming-title">Disiapkan untuk agen Anda</h2>
-                        <span>Segera hadir</span>
+                        <h2 id="upcoming-title">
+                            {t('Disiapkan untuk agen Anda')}
+                        </h2>
+                        <span>{t('Segera hadir')}</span>
                     </div>
                     <div class="upcoming-grid">
                         {#each menus as menu (menu.key)}<article>
@@ -427,7 +725,7 @@
                                     >{#if !canUseFeatures}<LockKeyhole
                                             size={12}
                                             aria-hidden="true"
-                                        />{/if}Segera hadir</span
+                                        />{/if}{t('Segera hadir')}</span
                                 >
                             </article>{/each}
                     </div>
@@ -524,8 +822,16 @@
     }
     .sidebar-bottom {
         margin-top: auto;
-        padding: 40px 12px 0;
+        padding: 16px 12px 0;
+        flex-shrink: 0;
         overflow-wrap: anywhere;
+    }
+    .sidebar-language {
+        grid-column: 1 / -1;
+        margin-bottom: 16px;
+    }
+    .sidebar-language :global(.language-switcher) {
+        margin-top: 0;
     }
     .sidebar-bottom > span {
         display: block;
@@ -595,6 +901,250 @@
         box-shadow:
             0 3px 8px #1d35470a,
             0 12px 28px #1d35470d;
+    }
+    .application-page {
+        display: grid;
+        gap: 24px;
+    }
+    .application-panel {
+        background: #fff;
+        border: 1px solid #dfe5e9;
+        border-radius: 12px;
+        padding: 32px;
+        box-shadow:
+            0 3px 8px #1d35470a,
+            0 12px 28px #1d35470d;
+        min-width: 0;
+    }
+    .application-panel h2 {
+        font: 500 24px/1.4 var(--travhub-heading-font);
+        color: #252a30;
+        margin: 0 0 12px;
+    }
+    .application-panel p {
+        font-size: 16px;
+        line-height: 1.7;
+        color: #52616b;
+        margin: 0;
+    }
+    .application-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        border-left: 4px solid #315e64;
+    }
+    .application-banner .card-label {
+        font-size: 12px;
+        margin-bottom: 12px;
+    }
+    .application-banner h2 {
+        font-size: 30px;
+    }
+    .application-seal {
+        display: grid;
+        place-items: center;
+        width: 64px;
+        height: 64px;
+        flex-shrink: 0;
+        background: #edf1f5;
+        border-radius: 50%;
+        color: #315e64;
+    }
+    .application-seal.approved {
+        color: #21613f;
+    }
+    .application-seal.rejected {
+        color: #a52b32;
+    }
+    .application-columns {
+        display: grid;
+        grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr);
+        gap: 24px;
+        align-items: start;
+    }
+    .application-content {
+        display: grid;
+        gap: 24px;
+        min-width: 0;
+    }
+    .application-section-heading {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding-bottom: 24px;
+        border-bottom: 1px solid #e4e9ed;
+        color: #315e64;
+    }
+    .application-section-heading h2 {
+        margin-bottom: 4px;
+    }
+    .application-section-heading p {
+        font-size: 14px;
+    }
+    .submitted-profile h3 {
+        font-size: 18px;
+        color: #252a30;
+        margin: 28px 0 16px;
+    }
+    .submitted-profile dl {
+        margin: 0;
+        padding: 0;
+        border: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+    }
+    .submitted-profile dl > div {
+        display: grid;
+        grid-template-columns: 160px minmax(0, 1fr);
+        gap: 24px;
+    }
+    .submitted-profile dt {
+        font-size: 15px;
+        color: #52616b;
+        font-weight: 400;
+    }
+    .submitted-profile dd {
+        font-size: 16px;
+        line-height: 1.6;
+        margin: 0;
+        color: #252a30;
+        overflow-wrap: anywhere;
+    }
+    .preparation ul {
+        list-style: none;
+        padding: 0;
+        margin: 28px 0;
+    }
+    .preparation li {
+        display: flex;
+        gap: 16px;
+        padding: 20px 0;
+        border-top: 1px solid #e4e9ed;
+    }
+    .preparation li > :global(svg) {
+        flex-shrink: 0;
+        margin-top: 3px;
+        color: #315e64;
+    }
+    .preparation h3,
+    .review-timeline h3 {
+        font-size: 17px;
+        line-height: 1.5;
+        color: #252a30;
+        margin: 0 0 6px;
+    }
+    .application-start {
+        border-top: 1px solid #e4e9ed;
+        padding-top: 24px;
+    }
+    .application-start p {
+        margin-top: 16px;
+        font-size: 14px;
+    }
+    .review-timeline {
+        list-style: none;
+        padding: 0;
+        margin: 28px 0 0;
+    }
+    .review-timeline li {
+        display: flex;
+        gap: 16px;
+        position: relative;
+        padding-bottom: 32px;
+    }
+    .review-timeline li:last-child {
+        padding-bottom: 0;
+    }
+    .review-timeline li:not(:last-child)::before {
+        content: '';
+        position: absolute;
+        left: 17px;
+        top: 36px;
+        bottom: 0;
+        width: 1px;
+        background: #d8e0e5;
+    }
+    .review-timeline li > span {
+        width: 36px;
+        height: 36px;
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+        border: 1px solid #cdd6dd;
+        border-radius: 50%;
+        background: #fff;
+        color: #52616b;
+        font-size: 14px;
+    }
+    .review-timeline .current > span {
+        border-color: #315e64;
+        box-shadow: 0 0 0 4px #315e6412;
+        color: #315e64;
+    }
+    .review-timeline .complete > span {
+        background: #315e64;
+        border-color: #315e64;
+        color: #fff;
+    }
+    .review-timeline .failed > span {
+        border-color: #a52b32;
+        color: #a52b32;
+    }
+    .review-timeline p {
+        font-size: 14px;
+    }
+    .tracker-note {
+        display: flex;
+        gap: 12px;
+        border-top: 1px solid #e4e9ed;
+        padding-top: 24px;
+        margin-top: 24px;
+    }
+    .tracker-note > :global(svg) {
+        flex-shrink: 0;
+        margin-top: 3px;
+        color: #52616b;
+    }
+    .tracker-note p {
+        font-size: 14px;
+    }
+    .review-feedback .review-reason {
+        color: #252a30;
+        border-left: 3px solid #a52b32;
+        padding-left: 16px;
+        margin: 20px 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    .review-tracker > :global(.next-link) {
+        margin-top: 24px;
+    }
+    @media (max-width: 1100px) {
+        .application-columns {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+    @media (max-width: 600px) {
+        .application-panel {
+            padding: 24px 20px;
+        }
+        .application-banner {
+            align-items: start;
+            gap: 12px;
+        }
+        .application-banner h2 {
+            font-size: 24px;
+        }
+        .application-seal {
+            width: 44px;
+            height: 44px;
+        }
+        .submitted-profile dl > div {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 4px;
+        }
     }
     .overview-grid {
         display: grid;
@@ -994,6 +1544,29 @@
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
     }
+    @media (min-width: 761px) {
+        .sidebar {
+            position: sticky;
+            top: 0;
+            height: 100svh;
+            align-self: start;
+            padding-top: 24px;
+            padding-bottom: 24px;
+        }
+        .sidebar :global(.brand) {
+            margin-bottom: 24px;
+            flex-shrink: 0;
+        }
+        nav {
+            min-height: 0;
+            overflow-y: auto;
+            align-content: start;
+            gap: 4px;
+        }
+        .sidebar :global(.nav-link) {
+            padding: 10px;
+        }
+    }
     @media (min-width: 761px) and (max-width: 1050px) {
         .overview-grid {
             grid-template-columns: 1fr;
@@ -1029,10 +1602,10 @@
         }
         .sidebar-bottom {
             padding: 18px 0 0;
-            display: flex;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
             align-items: center;
-            justify-content: space-between;
-            gap: 16px;
+            gap: 12px;
         }
         .sidebar-bottom > small {
             display: none;

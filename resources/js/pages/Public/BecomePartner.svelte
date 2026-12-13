@@ -23,71 +23,71 @@
     const benefits = [
         [
             MapPinned,
-            'Layanan lokal, lebih dikenal',
-            'Hadirkan pengalaman perjalanan yang lebih personal lewat layanan dan pengetahuan lokal usaha Anda.',
+            'Bring local expertise to more travelers',
+            'Offer more personal travel experiences through your local knowledge and services.',
         ],
         [
             Store,
-            'Perkenalkan usaha Anda',
-            'Profil mitra yang disetujui tampil di katalog Siwride agar wisatawan dapat mengenal layanan Anda.',
+            'Put your agency on the map',
+            'Approved partner profiles appear in the Siwride directory so travelers can discover your services.',
         ],
         [
             BadgeCheck,
-            'Mitra yang terverifikasi',
-            'Bergabung dengan jaringan agen travel yang diperiksa oleh tim Siwride.',
+            'Join a verified partner network',
+            'Join a network of travel agencies reviewed by the Siwride team.',
         ],
     ] as const;
     const steps = [
         [
-            'Buat akun, lengkapi profil',
-            'Buat akun pemilik, lalu lengkapi profil usaha dan kontak agen Anda di portal.',
+            'Create an account and business profile',
+            'Create an owner account, then add your business profile and agency contact details in the portal.',
         ],
         [
-            'Kirim pengajuan',
-            'Siapkan NIB, KTP penanggung jawab, dan NPWP untuk pemeriksaan.',
+            'Submit your application',
+            'Prepare your business registration (NIB), responsible person’s ID (KTP), and tax registration (NPWP) for review.',
         ],
         [
-            'Pemeriksaan tim',
-            'Pantau status dan hasil pemeriksaan di portal agen. Notifikasi juga dikirim melalui WhatsApp.',
+            'Review by our team',
+            'Track your application status and review result in the agent portal. Updates are also sent via WhatsApp.',
         ],
     ];
     const faqs = [
         [
-            'Siapa yang bisa bergabung?',
-            'Agen travel dapat mengajukan diri sebagai mitra Siwride.',
+            'Who can join?',
+            'Travel agencies can apply to become Siwride partners.',
         ],
         [
-            'Apa yang perlu disiapkan?',
-            'Siapkan email aktif dan nomor WhatsApp. Agen travel juga perlu data usaha, NIB, KTP penanggung jawab, dan NPWP. Berkas dapat berupa PDF, JPG, atau PNG, maksimum 5 MB per berkas.',
+            'What do I need to prepare?',
+            'You need an active email address, WhatsApp number, business details, NIB, the responsible person’s ID (KTP), and NPWP. Upload PDF, JPG, or PNG files, up to 5 MB each.',
         ],
         [
-            'Apakah langsung aktif setelah mendaftar?',
-            'Belum. Setiap pengajuan diperiksa admin terlebih dahulu. Status dan hasil pemeriksaan tersedia di portal agen. Notifikasi juga dikirim melalui WhatsApp.',
+            'Is my agency activated immediately?',
+            'Each application is reviewed by an admin first. Your status and review result are available in the agent portal, with updates also sent via WhatsApp.',
         ],
         [
-            'Apakah dokumen usaha tampil untuk umum?',
-            'Tidak. Dokumen identitas dan legalitas disimpan secara privat dan hanya dapat diakses admin berwenang.',
+            'Are my business documents public?',
+            'No. Identity and business documents are stored privately and can only be accessed by authorized admins.',
         ],
     ];
 </script>
 
-<AppHead title="Jadi Mitra Siwride" />
+<AppHead title="Become a Siwride Partner" />
 
-<div class="page-wrapper partner-landing">
+<div class="page-wrapper partner-landing" lang="en">
     <Header />
     <main>
         <section class="partner-hero">
             <div class="container">
                 <div class="row align-items-center g-5">
                     <div class="col-lg-6">
-                        <p class="eyebrow">KEMITRAAN AGEN TRAVEL</p>
+                        <p class="eyebrow">TRAVEL AGENCY PARTNERSHIP</p>
                         <h1>
-                            Mitra lokal untuk<br />perjalanan yang lebih baik.
+                            Local partners.<br />Better journeys.
                         </h1>
                         <p class="lead-copy">
-                            Kenalkan agen travel Anda kepada wisatawan.
-                            Bergabung sebagai mitra Siwride dan hadirkan layanan
-                            perjalanan dari orang yang mengenal daerahnya.
+                            Connect your travel agency with travelers. Partner
+                            with Siwride and offer journeys shaped by people who
+                            know the destination.
                         </p>
                         <Link
                             href={hasPartnerAccount
@@ -95,13 +95,14 @@
                                 : showRegistration.url()}
                             class="partner-button"
                             >{hasPartnerAccount
-                                ? 'Buka portal agen'
-                                : 'Daftarkan agen'}
+                                ? 'Open agent portal'
+                                : 'Register your agency'}
                             <ArrowRight size={18} aria-hidden="true" /></Link
                         >
                         {#if !hasPartnerAccount}<p class="account-login">
-                                Sudah punya akun? <Link href={showLogin.url()}
-                                    >Masuk ke portal</Link
+                                Already have an account? <Link
+                                    href={showLogin.url()}
+                                    >Sign in to the portal</Link
                                 >
                             </p>{/if}
                     </div>
@@ -109,7 +110,7 @@
                         <img
                             class="hero-image"
                             src="/assets/images/services/intercity-travel.webp"
-                            alt="Minibus travel di jalan pesisir"
+                            alt="Travel minibus on a coastal road"
                             width="1820"
                             height="1024"
                         />
@@ -122,15 +123,14 @@
             <div class="container">
                 <div class="section-heading">
                     <div>
-                        <p class="eyebrow">MENGAPA SIWRIDE</p>
+                        <p class="eyebrow">WHY SIWRIDE</p>
                         <h2>
-                            Keahlian lokal Anda.<br />Jangkauan yang lebih luas.
+                            Your local expertise.<br />A wider reach.
                         </h2>
                     </div>
                     <p>
-                        Anda mengenal tujuan dan kebutuhan perjalanan di daerah
-                        Anda. Kami membantu wisatawan mengenal layanan agen
-                        Anda.
+                        You know your destination and what local travelers need.
+                        We help them discover your agency’s services.
                     </p>
                 </div>
                 <div class="row g-4">
@@ -161,12 +161,12 @@
             <div class="container">
                 <div class="section-heading">
                     <div>
-                        <p class="eyebrow">PROSES KEMITRAAN</p>
-                        <h2>Dari pengajuan<br />hingga menjadi mitra.</h2>
+                        <p class="eyebrow">HOW TO JOIN</p>
+                        <h2>From application<br />to partnership.</h2>
                     </div>
                     <p>
-                        Setiap agen melalui pemeriksaan yang sama. Lengkapi data
-                        usaha dan dokumen Anda sebelum mengirim pengajuan.
+                        Every agency follows the same review process. Complete
+                        your business details and documents before submitting.
                     </p>
                 </div>
                 <div class="process-layout">
@@ -182,14 +182,14 @@
                             /></span
                         >
                         <h3 id="document-title">
-                            Siapkan sebelum<br />Anda mulai.
+                            Get ready<br />before you start.
                         </h3>
                         <p>
-                            Tiga dokumen untuk pemeriksaan legalitas agen travel
-                            Anda.
+                            Three documents to verify your travel agency’s
+                            business registration.
                         </p>
                         <ul>
-                            {#each ['NIB usaha', 'KTP penanggung jawab', 'NPWP'] as document (document)}
+                            {#each ['Business registration (NIB)', 'Responsible person’s ID (KTP)', 'NPWP'] as document (document)}
                                 <li>
                                     <Check
                                         size={17}
@@ -198,8 +198,7 @@
                                 </li>
                             {/each}
                         </ul>
-                        <small>PDF, JPG, atau PNG · Maks. 5 MB per berkas</small
-                        >
+                        <small>PDF, JPG, or PNG · Max. 5 MB per file</small>
                     </aside>
                     <div class="process-steps">
                         {#each steps as [title, text], index (title)}
@@ -212,8 +211,11 @@
                             </div>
                         {/each}
                         <p class="process-footnote">
-                            <ShieldCheck size={16} aria-hidden="true" />Dokumen
-                            disimpan privat dan hanya dibuka admin berwenang.
+                            <ShieldCheck
+                                size={16}
+                                aria-hidden="true"
+                            />Documents are stored privately and accessed only
+                            by authorized admins.
                         </p>
                     </div>
                 </div>
@@ -223,10 +225,11 @@
         <section class="partner-section partner-faq">
             <div class="container faq-layout">
                 <div class="faq-heading">
-                    <p class="eyebrow">TANYA JAWAB</p>
-                    <h2>Sebelum<br />Anda bergabung.</h2>
+                    <p class="eyebrow">FREQUENTLY ASKED QUESTIONS</p>
+                    <h2>Before<br />you join.</h2>
                     <p>
-                        Kenali persyaratan dan proses pemeriksaan mitra Siwride.
+                        Learn about Siwride’s partnership requirements and
+                        review process.
                     </p>
                 </div>
                 <div class="faq-list">
@@ -244,13 +247,13 @@
             <div class="container">
                 <div class="closing-cta">
                     <div class="closing-copy">
-                        <p class="eyebrow">BERGABUNG SEBAGAI MITRA</p>
+                        <p class="eyebrow">BECOME A PARTNER</p>
                         <h2>
-                            Langkah berikutnya<br />untuk agen Anda.
+                            The next step<br />for your agency.
                         </h2>
                         <p>
-                            Siapkan profil usaha dan dokumen legalitas. Tim kami
-                            akan memeriksa pengajuan Anda.
+                            Prepare your business profile and registration
+                            documents. Our team will review your application.
                         </p>
                     </div>
                     <div class="closing-action">
@@ -260,13 +263,14 @@
                                 : showRegistration.url()}
                             class="partner-button"
                             >{hasPartnerAccount
-                                ? 'Buka portal agen'
-                                : 'Daftarkan agen'}
+                                ? 'Open agent portal'
+                                : 'Register your agency'}
                             <ArrowRight size={18} aria-hidden="true" /></Link
                         >
                         {#if !hasPartnerAccount}<p class="account-login">
-                                Sudah punya akun? <Link href={showLogin.url()}
-                                    >Masuk ke portal</Link
+                                Already have an account? <Link
+                                    href={showLogin.url()}
+                                    >Sign in to the portal</Link
                                 >
                             </p>{/if}
                     </div>

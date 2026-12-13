@@ -21,6 +21,8 @@
     } from '@/actions/App/Http/Controllers/Auth/PartnerAccountAuthController';
     import { create } from '@/actions/App/Http/Controllers/PartnerApplyController';
     import AppHead from '@/components/AppHead.svelte';
+    import PartnerLanguageSwitcher from '@/components/PartnerLanguageSwitcher.svelte';
+    import { partnerLanguage, t } from '@/lib/partner-language.svelte';
 
     let {
         mode,
@@ -57,18 +59,18 @@
             .querySelector<HTMLInputElement>('input:not([readonly])')
             ?.focus({ preventScroll: true });
     });
-    const titles = {
-        register: 'Buat akun agen',
-        login: 'Masuk ke portal agen',
-        forgot: 'Lupa kata sandi?',
-        reset: 'Buat kata sandi baru',
-    };
-    const intro = {
+    const titles = $derived({
+        register: t('Buat akun agen'),
+        login: t('Masuk ke portal agen'),
+        forgot: t('Lupa kata sandi?'),
+        reset: t('Buat kata sandi baru'),
+    });
+    const intro = $derived({
         register: '',
-        login: 'Lanjutkan pengajuan atau lihat hasil pemeriksaan agen Anda.',
-        forgot: 'Masukkan email akun Anda untuk menerima tautan pemulihan.',
-        reset: 'Gunakan kata sandi baru untuk mengamankan akun Anda.',
-    };
+        login: t('Lanjutkan pengajuan atau lihat hasil pemeriksaan agen Anda.'),
+        forgot: t('Masukkan email akun Anda untuk menerima tautan pemulihan.'),
+        reset: t('Gunakan kata sandi baru untuk mengamankan akun Anda.'),
+    });
     const passwordLimit = $derived(
         Math.min(
             passwordRequirements.max ?? 128,
@@ -77,26 +79,26 @@
     );
     const passwordHint = $derived(
         [
-            `Minimal ${passwordRequirements.min} karakter`,
+            t(`Minimal ${passwordRequirements.min} karakter`),
             ...(passwordRequirements.mixedCase
-                ? ['huruf besar dan kecil']
+                ? [t('huruf besar dan kecil')]
                 : passwordRequirements.letters
-                  ? ['huruf']
+                  ? [t('huruf')]
                   : []),
-            ...(passwordRequirements.numbers ? ['angka'] : []),
-            ...(passwordRequirements.symbols ? ['simbol'] : []),
+            ...(passwordRequirements.numbers ? [t('angka')] : []),
+            ...(passwordRequirements.symbols ? [t('simbol')] : []),
         ].join(', ') + '.',
     );
     const fields = $derived([
         ...(mode === 'register'
-            ? [['name', 'Nama pemilik akun', 'text', 'name']]
+            ? [['name', t('Nama pemilik akun'), 'text', 'name']]
             : []),
-        ['email', 'Email', 'email', 'email'],
+        ['email', t('Email'), 'email', 'email'],
         ...(mode !== 'forgot'
             ? [
                   [
                       'password',
-                      mode === 'reset' ? 'Kata sandi baru' : 'Kata sandi',
+                      mode === 'reset' ? t('Kata sandi baru') : t('Kata sandi'),
                       'password',
                       mode === 'login' ? 'current-password' : 'new-password',
                   ],
@@ -106,7 +108,7 @@
             ? [
                   [
                       'password_confirmation',
-                      'Ulangi kata sandi',
+                      t('Ulangi kata sandi'),
                       'password',
                       'new-password',
                   ],
@@ -121,25 +123,25 @@
         let message = '';
 
         if (!value.trim()) {
-            message = 'Kolom ini wajib diisi.';
+            message = t('Kolom ini wajib diisi.');
         } else if (value.length > input.maxLength) {
-            message = `Maksimal ${input.maxLength} karakter.`;
+            message = t(`Maksimal ${input.maxLength} karakter.`);
         } else if (
             field === 'email' &&
             (input.validity.typeMismatch ||
                 !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()))
         ) {
-            message = 'Masukkan email lengkap, misalnya nama@usaha.com.';
+            message = t('Masukkan email lengkap, misalnya nama@usaha.com.');
         } else if (field === 'password') {
             const rules = passwordRequirements;
 
             if (value.includes('\0')) {
-                message = 'Karakter ini tidak didukung.';
+                message = t('Karakter ini tidak didukung.');
             } else if (
                 rules.maxBytes &&
                 new TextEncoder().encode(value).length > rules.maxBytes
             ) {
-                message = `Kata sandi maksimal ${rules.maxBytes} byte.`;
+                message = t(`Kata sandi maksimal ${rules.maxBytes} byte.`);
             } else if (
                 mode !== 'login' &&
                 (Array.from(value).length < rules.min ||
@@ -155,7 +157,7 @@
             field === 'password_confirmation' &&
             value !== form.password
         ) {
-            message = 'Konfirmasi kata sandi tidak sama.';
+            message = t('Konfirmasi kata sandi tidak sama.');
         }
 
         if (message) {
@@ -224,7 +226,7 @@
 </script>
 
 <AppHead title={titles[mode]} />
-<main class="account-page">
+<main class="account-page" lang={partnerLanguage.value}>
     <div class="account-shell">
         <aside class="account-aside">
             <Link href={create.url()} class="brand"
@@ -236,28 +238,32 @@
                 />SIWRIDE</Link
             >
             <div class="aside-copy">
-                <p class="eyebrow">PORTAL AGEN SIWRIDE</p>
-                <h2>Kemitraan Agen Travel</h2>
+                <p class="eyebrow">{t('PORTAL AGEN SIWRIDE')}</p>
+                <h2>{t('Kemitraan Agen Travel')}</h2>
                 <p>
-                    Ajukan agen travel dan pantau pemeriksaannya dalam satu
-                    tempat.
+                    {t(
+                        'Ajukan agen travel dan pantau pemeriksaannya dalam satu tempat.',
+                    )}
                 </p>
             </div>
             <ol>
-                {#each ['Buat akun pemilik', 'Lengkapi pengajuan agen', 'Pantau hasil pemeriksaan'] as text, index (text)}<li
+                {#each [t('Buat akun pemilik'), t('Lengkapi pengajuan agen'), t('Pantau hasil pemeriksaan')] as text, index (text)}<li
                     >
                         <span>{index + 1}</span>{text}
                     </li>{/each}
             </ol>
+            <PartnerLanguageSwitcher dark />
         </aside>
         <section class="account-form" aria-labelledby="account-title">
             <Link href={create.url()} class="back"
-                ><ArrowLeft size={15} aria-hidden="true" />Informasi kemitraan</Link
+                ><ArrowLeft size={15} aria-hidden="true" />{t(
+                    'Informasi kemitraan',
+                )}</Link
             >
             <h1 id="account-title">{titles[mode]}</h1>
             {#if intro[mode]}<p class="intro">{intro[mode]}</p>{/if}
             {#if status}<p class="status-message" role="status">
-                    <Check size={17} aria-hidden="true" />{status}
+                    <Check size={17} aria-hidden="true" />{t(status)}
                 </p>{/if}
             <form onsubmit={submit} bind:this={formElement} novalidate>
                 {#each fields as [field, label, type, autocomplete] (field)}
@@ -287,7 +293,7 @@
                                     type="button"
                                     class="toggle"
                                     disabled={form.processing}
-                                    aria-label={`${revealed[field] ? 'Sembunyikan' : 'Tampilkan'} ${label.toLowerCase()}`}
+                                    aria-label={`${revealed[field] ? t('Sembunyikan') : t('Tampilkan')} ${label.toLowerCase()}`}
                                     aria-pressed={!!revealed[field]}
                                     onclick={() =>
                                         (revealed[field] = !revealed[field])}
@@ -312,23 +318,23 @@
                                     <AlertCircle
                                         size={14}
                                         aria-hidden="true"
-                                    />{form.errors[field]}
+                                    />{t(form.errors[field])}
                                 </p>{/if}
                         </div>
                     </div>
                 {/each}
                 {#if mode === 'login'}<Link
                         href={showForgotPassword.url()}
-                        class="forgot-link">Lupa kata sandi?</Link
+                        class="forgot-link">{t('Lupa kata sandi?')}</Link
                     >{/if}
                 <button class="submit" type="submit" disabled={form.processing}
                     >{form.processing
-                        ? 'Memproses…'
+                        ? t('Memproses…')
                         : {
-                              register: 'Buat akun',
-                              login: 'Masuk',
-                              forgot: 'Kirim tautan pemulihan',
-                              reset: 'Simpan kata sandi',
+                              register: t('Buat akun'),
+                              login: t('Masuk'),
+                              forgot: t('Kirim tautan pemulihan'),
+                              reset: t('Simpan kata sandi'),
                           }[mode]}<ArrowRight
                         size={17}
                         aria-hidden="true"
@@ -336,12 +342,13 @@
                 >
             </form>
             <p class="switch-link">
-                {#if mode === 'register'}Sudah punya akun? <Link
-                        href={showLogin.url()}>Masuk ke portal</Link
-                    >{:else if mode === 'login'}Belum punya akun? <Link
-                        href={showRegistration.url()}>Buat akun agen</Link
+                {#if mode === 'register'}{t('Sudah punya akun?')}
+                    <Link href={showLogin.url()}>{t('Masuk ke portal')}</Link
+                    >{:else if mode === 'login'}{t('Belum punya akun?')}
+                    <Link href={showRegistration.url()}
+                        >{t('Buat akun agen')}</Link
                     >{:else}<Link href={showLogin.url()}
-                        >Kembali ke halaman masuk</Link
+                        >{t('Kembali ke halaman masuk')}</Link
                     >{/if}
             </p>
         </section>
