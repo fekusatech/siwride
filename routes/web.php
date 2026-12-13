@@ -224,13 +224,13 @@ Route::get('/booking/hourly', [CustomerOrderController::class, 'hourlyIndex'])->
 Route::get('/booking/checkout', [CustomerOrderController::class, 'checkout'])->name('booking.checkout');
 Route::get('/booking/payment-success', [CustomerOrderController::class, 'paymentSuccess'])->name('booking.payment-success');
 Route::post('/booking/validate-email', [CustomerOrderController::class, 'validateEmail'])->name('booking.validate-email');
-Route::get('/booking/search', [CustomerOrderController::class, 'searchBookings'])->name('booking.search');
-Route::get('/booking/track', [CustomerOrderController::class, 'trackBooking'])->name('booking.track');
-Route::post('/orders', [CustomerOrderController::class, 'store'])->name('orders.store');
+Route::get('/booking/search', [CustomerOrderController::class, 'searchBookings'])->middleware('throttle:20,1')->name('booking.search');
+Route::get('/booking/track', [CustomerOrderController::class, 'trackBooking'])->middleware('throttle:20,1')->name('booking.track');
+Route::post('/orders', [CustomerOrderController::class, 'store'])->middleware('throttle:20,1')->name('orders.store');
 Route::get('/booking/estimate-price', [CustomerOrderController::class, 'estimatePrice'])->name('booking.estimate-price');
 Route::get('/booking/success', [CustomerOrderController::class, 'success'])->name('booking.success');
-Route::post('/booking/{booking_code}/cancel', [CustomerOrderController::class, 'cancelOrder'])->name('booking.cancel');
-Route::post('/booking/{booking_code}/retry-payment', [CustomerOrderController::class, 'retryPayment'])->name('booking.retry-payment');
+Route::post('/booking/{booking_code}/cancel', [CustomerOrderController::class, 'cancelOrder'])->middleware('throttle:20,1')->name('booking.cancel');
+Route::post('/booking/{booking_code}/retry-payment', [CustomerOrderController::class, 'retryPayment'])->middleware('throttle:20,1')->name('booking.retry-payment');
 Route::get('/booking/{booking_code}/download-pdf', [CustomerOrderController::class, 'downloadPdf'])->name('booking.download-pdf');
 Route::get('/booking/{booking_code}', [CustomerOrderController::class, 'show'])->name('booking.show');
 

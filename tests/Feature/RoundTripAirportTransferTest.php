@@ -2,6 +2,7 @@
 
 use App\Models\Customer;
 use App\Models\Order;
+use App\Models\Setting;
 use App\Models\VehicleCategory;
 use App\Models\Zone;
 use App\Models\ZonePricingRule;
@@ -62,6 +63,8 @@ function makeZonePricingSetup(): array
 }
 
 it('creates a single order for a one-way booking', function () {
+    ['category' => $category] = makeZonePricingSetup();
+
     $data = [
         'customer_name' => 'John Doe',
         'email' => 'john@example.com',
@@ -76,6 +79,7 @@ it('creates a single order for a one-way booking', function () {
         'time' => '10:00',
         'passengers' => 2,
         'trip_type' => 'one_way',
+        'vehicle_category_id' => $category->id,
     ];
 
     $response = $this->post(route('orders.store'), $data);
@@ -90,6 +94,7 @@ it('creates a single order for a one-way booking', function () {
 });
 
 it('creates two linked orders for a round-trip booking', function () {
+    ['category' => $category] = makeZonePricingSetup();
     $returnDate = now()->addDays(5)->toDateString();
 
     $data = [
@@ -108,6 +113,7 @@ it('creates two linked orders for a round-trip booking', function () {
         'trip_type' => 'round_trip',
         'return_date' => $returnDate,
         'return_time' => '14:00',
+        'vehicle_category_id' => $category->id,
     ];
 
     $response = $this->post(route('orders.store'), $data);
@@ -144,6 +150,9 @@ it('creates two linked orders for a round-trip booking', function () {
 
 it('charges round-trip extras on both legs', function () {
     ['category' => $category] = makeZonePricingSetup();
+    Setting::setValue('booking_extras', json_encode([
+        ['id' => 'baby_seat', 'label' => 'Baby Seat', 'description' => 'Child seat.', 'price' => 50000],
+    ]));
 
     $data = [
         'customer_name' => 'Mike Smith',
@@ -163,17 +172,18 @@ it('charges round-trip extras on both legs', function () {
         'return_time' => '16:00',
         'vehicle_category_id' => $category->id,
         'extras' => [
-            ['label' => 'Baby Seat', 'price' => 50000],
+            ['id' => 'baby_seat', 'label' => 'Baby Seat', 'price' => 1],
         ],
     ];
+    $expectedExtras = [['id' => 'baby_seat', 'label' => 'Baby Seat', 'price' => 50000]];
 
     $response = $this->post(route('orders.store'), $data);
     $response->assertSessionHasNoErrors();
     $parent = Order::where('is_return_trip', false)->first();
     $returnTrip = Order::where('is_return_trip', true)->first();
 
-    expect($returnTrip->extras)->toBe($data['extras'])
-        ->and($parent->extras)->toBe($data['extras'])
+    expect($returnTrip->extras)->toBe($expectedExtras)
+        ->and($parent->extras)->toBe($expectedExtras)
         ->and((float) $parent->price)->toBe(302000.0)
         ->and((float) $returnTrip->price)->toBe(302000.0)
         ->and((float) Order::sum('price'))->toBe(604000.0);

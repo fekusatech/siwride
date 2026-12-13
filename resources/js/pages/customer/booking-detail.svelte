@@ -10,7 +10,21 @@
     import { formatTime12 } from '@/lib/pickupTime';
     import { formatMoney as formatRupiah } from '@/lib/currency';
 
-    const { order } = $props();
+    const { order, paymentProvider = 'xendit' } = $props<{
+        order: any;
+        paymentProvider?: 'doku' | 'xendit';
+    }>();
+
+    // An existing payment link belongs to the provider that created it.
+    const paymentProviderName = $derived(
+        order.payment_method === 'DOKU Checkout'
+            ? 'DOKU'
+            : order.payment_method === 'Xendit Invoice'
+              ? 'Xendit'
+              : paymentProvider === 'doku'
+                ? 'DOKU'
+                : 'Xendit',
+    );
 
     let paymentResult = $state<'success' | 'failed' | null>(null);
 
@@ -76,8 +90,26 @@
         return new Date(pickupDateTime.getTime() - 10 * 60000); // 10 minutes before
     };
 
-    const getFormattedDeadline = (date: string, time: string) => {
-        const deadline = calculatePaymentDeadline(date, time);
+    // The real deadline is whichever comes first: the payment link expiry
+    // (orders.payment_expiry, set by the provider) or the auto-cancel cutoff
+    // 10 minutes before pickup.
+    const getFormattedDeadline = (
+        date: string,
+        time: string,
+        paymentExpiry: string | null,
+    ) => {
+        let deadline = calculatePaymentDeadline(date, time);
+        const expiry = paymentExpiry
+            ? new Date(paymentExpiry.replace(' ', 'T'))
+            : null;
+
+        if (
+            expiry &&
+            !Number.isNaN(expiry.getTime()) &&
+            (Number.isNaN(deadline.getTime()) || expiry < deadline)
+        ) {
+            deadline = expiry;
+        }
 
         if (Number.isNaN(deadline.getTime())) {
             return 'Unknown';
@@ -86,7 +118,13 @@
         const hours = deadline.getHours().toString().padStart(2, '0');
         const minutes = deadline.getMinutes().toString().padStart(2, '0');
 
-        return formatTime12(`${hours}:${minutes}`);
+        const timeLabel = formatTime12(`${hours}:${minutes}`);
+
+        if (deadline.toDateString() === new Date().toDateString()) {
+            return timeLabel;
+        }
+
+        return `${timeLabel}, ${deadline.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`;
     };
 
     const formatStatus = (status: string) => {
@@ -167,7 +205,7 @@
 
     // Get payment deadline string
     const paymentDeadlineString = $derived(
-        getFormattedDeadline(order.date, order.time),
+        getFormattedDeadline(order.date, order.time, order.payment_expiry),
     );
 
     const splitAddress = (address: string) => {
@@ -248,11 +286,13 @@
             if (response.ok && data.payment_url) {
                 window.location.href = data.payment_url;
             } else {
-                cancellationError = data.message || 'Failed to create payment. Please check Xendit API key in admin settings.';
+                cancellationError = data.message ||
+                    "We couldn't open the payment page. Please try again or contact us.";
                 isRetrying = false;
             }
         } catch (error) {
-            cancellationError = 'An error occurred while retrying payment.';
+            cancellationError =
+                "We couldn't open the payment page. Please try again or contact us.";
             console.error('Retry payment error:', error);
             isRetrying = false;
         }
@@ -556,9 +596,9 @@
                                         <p
                                             style="margin: 6px 0 0; color: #856404; font-size: 14px;"
                                         >
-                                            This order will be automatically
-                                            cancelled if payment is not
-                                            completed before {paymentDeadlineString}.
+                                            Please complete payment before
+                                            {paymentDeadlineString}. Unpaid
+                                            orders are cancelled automatically.
                                         </p>
                                     </div>
                                 </div>
@@ -621,12 +661,11 @@
                                     {#if hasPaymentReferenceUrl}
                                         <a
                                             href={order.payment_reference}
-                                            target="_blank"
                                             class="btn-pay-now"
                                             style="background:var(--travhub-base); color:white; padding:10px 20px; border-radius:8px; text-decoration:none; font-weight:700;"
                                         >
-                                            Pay Now / Change Method in Xendit <i
-                                                class="fas fa-external-link-alt ml-1"
+                                            Pay Now with {paymentProviderName} <i
+                                                class="fas fa-arrow-right ml-1"
                                             ></i>
                                         </a>
                                     {:else}

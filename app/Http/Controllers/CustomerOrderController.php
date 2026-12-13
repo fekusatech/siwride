@@ -14,8 +14,10 @@ use App\Models\VehicleCategory;
 use App\Models\Zone;
 use App\Models\ZonePricingRule;
 use App\Services\CustomerOrderPaymentService;
+use App\Services\DokuConfiguration;
 use App\Services\GeoService;
 use App\Services\OrderCancellationService;
+use App\Services\RecaptchaService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -32,6 +34,19 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class CustomerOrderController extends Controller
 {
+    /**
+     * Fallback when the `booking_extras` setting was never saved.
+     *
+     * ponytail: duplicates the default in HandleInertiaRequests::share(); hoist into one shared constant if they drift.
+     *
+     * @var array<int, array{id: string, label: string, description: string, price: int}>
+     */
+    private const DEFAULT_BOOKING_EXTRAS = [
+        ['id' => 'english_driver', 'label' => 'English-speaking driver', 'description' => 'A driver with basic English communication ability.', 'price' => 30000],
+        ['id' => 'water', 'label' => 'Drinking water', 'description' => 'A bottle of still water (0.5L).', 'price' => 20000],
+        ['id' => 'pets', 'label' => 'I am travelling with pets', 'description' => 'Pets must be kept in a carrier. Additional charges may apply.', 'price' => 0],
+    ];
+
     public function __construct(private CustomerOrderPaymentService $payments) {}
 
     /**
@@ -147,6 +162,13 @@ class CustomerOrderController extends Controller
      */
     public function checkout(Request $request): Response|SymfonyResponse
     {
+        $coordinates = $request->validate([
+            'pickup_lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'pickup_lng' => ['nullable', 'numeric', 'between:-180,180'],
+            'dropoff_lat' => ['nullable', 'numeric', 'between:-90,90'],
+            'dropoff_lng' => ['nullable', 'numeric', 'between:-180,180'],
+        ]);
+
         $vehicleCategoryId = $request->input('vehicle_category_id');
         $vehicleCategory = null;
 
@@ -187,8 +209,13 @@ class CustomerOrderController extends Controller
                 'trip_type' => $request->input('trip_type', 'one_way'),
                 'return_date' => $request->input('return_date', ''),
                 'return_time' => $request->input('return_time', ''),
+                'pickup_lat' => isset($coordinates['pickup_lat']) ? (float) $coordinates['pickup_lat'] : null,
+                'pickup_lng' => isset($coordinates['pickup_lng']) ? (float) $coordinates['pickup_lng'] : null,
+                'dropoff_lat' => isset($coordinates['dropoff_lat']) ? (float) $coordinates['dropoff_lat'] : null,
+                'dropoff_lng' => isset($coordinates['dropoff_lng']) ? (float) $coordinates['dropoff_lng'] : null,
             ],
             'vehicleCategory' => $vehicleCategory,
+            'paymentProvider' => $this->paymentProvider(),
             'customer' => $customer ? [
                 'name' => $customer->name,
                 'email' => $customer->email,
@@ -328,15 +355,14 @@ class CustomerOrderController extends Controller
     public function searchBookings(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'query' => ['required', 'string', 'min:2'],
+            'query' => ['required', 'string', 'max:50'],
         ]);
 
-        $query = $validated['query'];
+        $code = strtoupper(trim(explode('-', $validated['query'])[0]));
 
-        $orders = Order::with(['customer', 'driver'])
-            ->where('booking_code', 'like', "%{$query}%")
-            ->orWhere('order_number', 'like', "%{$query}%")
-            ->limit(5)
+        $orders = Order::with(['driver'])
+            ->whereRaw('UPPER(booking_code) = ?', [$code])
+            ->limit(1)
             ->get();
 
         return response()->json([
@@ -347,7 +373,6 @@ class CustomerOrderController extends Controller
                 'dropoff_address' => $order->dropoff_address,
                 'date' => $order->date->format('Y-m-d'),
                 'status' => $order->status,
-                'customer_name' => $order->customer_name,
                 'driver_name' => $order->driver?->name,
             ]),
         ]);
@@ -387,9 +412,65 @@ class CustomerOrderController extends Controller
     /**
      * Store a new customer order (from checkout page).
      */
-    public function store(StoreCustomerOrderRequest $request): SymfonyResponse
+    public function store(StoreCustomerOrderRequest $request, RecaptchaService $recaptchaService): SymfonyResponse
     {
+        $recaptchaService->validate($request);
+
         $validated = $request->validated();
+        $extras = $this->resolveExtras($validated['extras'] ?? []);
+
+        // Generate unique booking code (SW + 6 chars)
+        $bookingCode = $this->generateUniqueBookingCode();
+
+        // Generate order number (ORD + timestamp + random)
+        $orderNumber = 'ORD'.date('Ymd').strtoupper(Str::random(4));
+
+        // Resolve vehicle category
+        $vehicleCategory = null;
+        if (! empty($validated['vehicle_category_id'])) {
+            $vehicleCategory = VehicleCategory::find($validated['vehicle_category_id']);
+        }
+
+        // ── Calculate base price for one leg ────────────────────────────────
+        $basePrice = 0.0;
+        $exactDistance = null;
+
+        if ($vehicleCategory) {
+            $pickupLat = isset($validated['pickup_latitude']) ? (float) $validated['pickup_latitude'] : null;
+            $pickupLng = isset($validated['pickup_longitude']) ? (float) $validated['pickup_longitude'] : null;
+            $dropoffLat = isset($validated['dropoff_latitude']) ? (float) $validated['dropoff_latitude'] : null;
+            $dropoffLng = isset($validated['dropoff_longitude']) ? (float) $validated['dropoff_longitude'] : null;
+
+            if ($pickupLat !== null && $pickupLng !== null && $dropoffLat !== null && $dropoffLng !== null) {
+                $pickupZone = Zone::findContainingPoint($pickupLat, $pickupLng);
+                $dropoffZone = Zone::findContainingPoint($dropoffLat, $dropoffLng);
+
+                if (! $pickupZone) {
+                    throw ValidationException::withMessages(['pickup_address' => 'The pickup address is outside our service area.']);
+                }
+                if (! $dropoffZone) {
+                    throw ValidationException::withMessages(['dropoff_address' => 'The dropoff address is outside our service area.']);
+                }
+
+                $pricingRule = ZonePricingRule::active()
+                    ->where('pickup_zone_id', $pickupZone->id)
+                    ->where('dropoff_zone_id', $dropoffZone->id)
+                    ->first();
+
+                if (! $pricingRule) {
+                    throw ValidationException::withMessages(['pickup_address' => 'The selected route is outside our service area.']);
+                }
+
+                $exactDistance = GeoService::roadDistanceKm($pickupLat, $pickupLng, $dropoffLat, $dropoffLng);
+                $basePrice = $pricingRule->calculate($vehicleCategory, $exactDistance);
+            }
+        }
+
+        if ($basePrice <= 0) {
+            throw ValidationException::withMessages([
+                'pickup_address' => "We couldn't calculate a price for this route. Please re-select your pickup and drop-off.",
+            ]);
+        }
 
         // Find existing customer by email
         $customer = Customer::where('email', $validated['email'])->first();
@@ -428,58 +509,7 @@ class CustomerOrderController extends Controller
             $customer = Customer::create($customerData);
         }
 
-        // Generate unique booking code (SW + 6 chars)
-        $bookingCode = $this->generateUniqueBookingCode();
-
-        // Generate order number (ORD + timestamp + random)
-        $orderNumber = 'ORD'.date('Ymd').strtoupper(Str::random(4));
-
-        // Resolve vehicle category
-        $vehicleCategory = null;
-        if (! empty($validated['vehicle_category_id'])) {
-            $vehicleCategory = VehicleCategory::find($validated['vehicle_category_id']);
-        }
-
-        // ── Calculate base price for one leg ────────────────────────────────
-        $basePrice = 0.0;
-        $exactDistance = null;
-
-        if ($vehicleCategory) {
-            $pickupLat = isset($validated['pickup_latitude']) ? (float) $validated['pickup_latitude'] : null;
-            $pickupLng = isset($validated['pickup_longitude']) ? (float) $validated['pickup_longitude'] : null;
-            $dropoffLat = isset($validated['dropoff_latitude']) ? (float) $validated['dropoff_latitude'] : null;
-            $dropoffLng = isset($validated['dropoff_longitude']) ? (float) $validated['dropoff_longitude'] : null;
-
-            if ($pickupLat && $pickupLng && $dropoffLat && $dropoffLng) {
-                $pickupZone = Zone::findContainingPoint($pickupLat, $pickupLng);
-                $dropoffZone = Zone::findContainingPoint($dropoffLat, $dropoffLng);
-
-                if (! $pickupZone) {
-                    throw ValidationException::withMessages(['pickup_address' => 'The pickup address is outside our service area.']);
-                }
-                if (! $dropoffZone) {
-                    throw ValidationException::withMessages(['dropoff_address' => 'The dropoff address is outside our service area.']);
-                }
-
-                $pricingRule = ZonePricingRule::active()
-                    ->where('pickup_zone_id', $pickupZone->id)
-                    ->where('dropoff_zone_id', $dropoffZone->id)
-                    ->first();
-
-                if (! $pricingRule) {
-                    throw ValidationException::withMessages(['pickup_address' => 'The selected route is outside our service area.']);
-                }
-
-                $exactDistance = GeoService::roadDistanceKm($pickupLat, $pickupLng, $dropoffLat, $dropoffLng);
-                $basePrice = $pricingRule->calculate($vehicleCategory, $exactDistance);
-            }
-        }
-
-        $extrasTotal = 0.0;
-        $extras = $validated['extras'] ?? [];
-        foreach ($extras as $extra) {
-            $extrasTotal += (float) ($extra['price'] ?? 0);
-        }
+        $extrasTotal = (float) array_sum(array_column($extras, 'price'));
 
         $tripType = $validated['trip_type'] ?? 'one_way';
         $isRoundTrip = $tripType === 'round_trip';
@@ -508,6 +538,7 @@ class CustomerOrderController extends Controller
             'distance_km' => $exactDistance,
             'passengers' => $validated['passengers'],
             'notes' => $validated['notes'] ?? null,
+            'flight_number' => $validated['flight_number'] ?? null,
             'extras' => $extras ?: null,
             'vehicle_category_id' => $vehicleCategory?->id,
             'price' => $oneLegTotal,
@@ -583,9 +614,11 @@ class CustomerOrderController extends Controller
 
             return redirect($redirectUrl);
         } catch (\Exception $e) {
+            Log::error("Failed to create payment for order {$order->booking_code}: {$e->getMessage()}");
+
             // Payment generation failed — redirect to booking detail page so user can retry
             return redirect()->route('booking.show', $order->booking_code)
-                ->with('error', 'Failed to create payment invoice: '.$e->getMessage());
+                ->with('error', "We couldn't open the payment page. Please try again or contact us.");
         }
     }
 
@@ -668,8 +701,10 @@ class CustomerOrderController extends Controller
 
             return response()->json(['payment_url' => $redirectUrl]);
         } catch (\Exception $e) {
+            Log::error("Failed to retry payment for order {$order->booking_code}: {$e->getMessage()}");
+
             return response()->json([
-                'message' => 'Failed to create payment: '.$e->getMessage(),
+                'message' => "We couldn't open the payment page. Please try again or contact us.",
             ], 422);
         }
     }
@@ -729,6 +764,7 @@ class CustomerOrderController extends Controller
 
         return Inertia::render('customer/booking-detail', [
             'order' => $order,
+            'paymentProvider' => $this->paymentProvider(),
         ]);
     }
 
@@ -750,6 +786,44 @@ class CustomerOrderController extends Controller
         $pdf->setPaper('a4');
 
         return $pdf->download("ticket-{$order->booking_code}.pdf");
+    }
+
+    /**
+     * Resolve submitted extras against the admin-configured `booking_extras`
+     * setting so label and price always come from the server.
+     *
+     * @param  array<int, array{id?: string|null, label?: string|null}>  $submitted
+     * @return array<int, array{id: string, label: string, price: float|int}>
+     */
+    private function resolveExtras(array $submitted): array
+    {
+        if ($submitted === []) {
+            return [];
+        }
+
+        $configured = json_decode((string) Setting::getValue('booking_extras', ''), true);
+        if (! is_array($configured)) {
+            $configured = self::DEFAULT_BOOKING_EXTRAS;
+        }
+
+        return array_map(function (array $extra) use ($configured): array {
+            $match = collect($configured)->first(fn (array $item): bool => filled($extra['id'] ?? null) && ($item['id'] ?? null) === $extra['id'])
+                ?? collect($configured)->first(fn (array $item): bool => filled($extra['label'] ?? null) && ($item['label'] ?? null) === $extra['label']);
+
+            if ($match === null) {
+                throw ValidationException::withMessages(['extras' => 'One of the selected extras is no longer available. Please review your extras.']);
+            }
+
+            return ['id' => (string) $match['id'], 'label' => (string) $match['label'], 'price' => $match['price'] + 0];
+        }, array_values($submitted));
+    }
+
+    /**
+     * The payment provider customers are sent to for new payments.
+     */
+    private function paymentProvider(): string
+    {
+        return app(DokuConfiguration::class)->active()['enabled'] === true ? 'doku' : 'xendit';
     }
 
     /**
