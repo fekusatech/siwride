@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../models/booking.dart';
 import '../services/api_exception.dart';
 import '../services/customer_api_service.dart';
+import '../services/shared_api_client.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'payment_webview_page.dart';
@@ -89,6 +91,8 @@ class _TripsPageState extends State<TripsPage> {
               _ActiveTripCard(
                 booking: _booking!,
                 onPay: () => _payNow(_booking!),
+                onCancel: _cancel,
+                onTicket: _ticket,
               ),
           ],
         ),
@@ -131,30 +135,88 @@ class _TripsPageState extends State<TripsPage> {
     }
   }
 
+  Future<void> _cancel() async {
+    final booking = _booking!;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Cancel this booking?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep booking'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Cancel booking'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+
+    try {
+      final updated = await _api.cancelBooking(
+        bookingCode: booking.bookingCode,
+        email: _emailController.text.trim(),
+      );
+      if (mounted) setState(() => _booking = updated);
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _ticket() async {
+    try {
+      final uri = await _api.ticket(
+        bookingCode: _booking!.bookingCode,
+        email: _emailController.text.trim(),
+      );
+      if (!await launchUrl(uri, mode: LaunchMode.externalApplication) &&
+          mounted) {
+        setState(() => _error = 'Could not open the PDF download.');
+      }
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    }
+  }
+
   Future<void> _payNow(Booking booking) async {
     try {
-      final paymentUrl =
-          booking.paymentUrl ??
+      final service = switch (booking.tripType) {
+        'activity' => 'activities',
+        'driver_service' => 'driver-services',
+        _ => null,
+      };
+      final email = _emailController.text.trim();
+      var paymentUrl = booking.paymentUrl;
+      if (paymentUrl == null && service != null) {
+        final response = await sharedApiClient.post(
+          '/customer/services/$service/${booking.bookingCode}/retry',
+          {'email': email},
+        );
+        paymentUrl =
+            (response['data'] as Map<String, dynamic>)['payment_url'] as String;
+      }
+      final url =
+          paymentUrl ??
           await _api.retryPayment(
             bookingCode: booking.bookingCode,
-            email: _emailController.text.trim(),
+            email: email,
           );
       if (!mounted) {
         return;
       }
-      final success = await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(
-          builder: (_) => PaymentWebViewPage(paymentUrl: paymentUrl),
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => PaymentWebViewPage(paymentUrl: url),
         ),
       );
-      if (success == true) {
-        await _track();
-      }
+      if (mounted) await _track();
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } catch (_) {
       if (mounted) {
@@ -167,10 +229,17 @@ class _TripsPageState extends State<TripsPage> {
 }
 
 class _ActiveTripCard extends StatelessWidget {
-  const _ActiveTripCard({required this.booking, required this.onPay});
+  const _ActiveTripCard({
+    required this.booking,
+    required this.onPay,
+    required this.onCancel,
+    required this.onTicket,
+  });
 
   final Booking booking;
   final VoidCallback onPay;
+  final VoidCallback onCancel;
+  final VoidCallback onTicket;
 
   @override
   Widget build(BuildContext context) {
@@ -252,6 +321,19 @@ class _ActiveTripCard extends StatelessWidget {
               ),
             ],
           ),
+          if (booking.tripType != 'activity' &&
+              booking.tripType != 'driver_service') ...[
+            OutlinedButton.icon(
+              onPressed: onTicket,
+              icon: const Icon(Icons.download_outlined),
+              label: const Text('Download ticket PDF'),
+            ),
+            if (booking.status == 'pending' && booking.paymentStatus != 'paid')
+              TextButton(
+                onPressed: onCancel,
+                child: const Text('Cancel booking'),
+              ),
+          ],
           if (booking.canPay) ...[
             const SizedBox(height: 16),
             OutlinedButton.icon(
@@ -292,9 +374,8 @@ class _RoutePoint extends StatelessWidget {
               const SizedBox(height: 3),
               Text(
                 subtitle,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyMedium?.copyWith(fontSize: 12),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(fontSize: 12),
               ),
             ],
           ),

@@ -281,17 +281,17 @@
 
                             <hr class="my-4 opacity-50" />
 
-                            <!-- Xendit Payment Gateway -->
+                            <!-- Online Payment Gateway -->
                             <div class="mb-4">
                                 <div
                                     class="d-flex align-items-center justify-content-between gap-3 flex-wrap mb-3"
                                 >
                                     <div>
                                         <div class="form-label fw-bold mb-1">
-                                            Xendit Payment Gateway
+                                            Online Payment Gateway
                                         </div>
                                         <div class="text-muted small">
-                                            Enable Xendit for invoice payments. Get your keys from the Xendit Dashboard.
+                                            Enable online invoice payments. Get your keys from the payment provider dashboard.
                                         </div>
                                     </div>
                                     <div class="form-check form-switch m-0">
@@ -358,7 +358,7 @@
                                             type="text"
                                             class="form-control"
                                             bind:value={form.xendit_webhook_token}
-                                            placeholder="Enter Xendit webhook callback token"
+                                            placeholder="Enter payment webhook callback token"
                                         />
                                         {#if form.errors.xendit_webhook_token}
                                             <div class="text-danger small mt-1">
@@ -366,7 +366,7 @@
                                             </div>
                                         {/if}
                                         <small class="text-muted mt-1 d-block">
-                                            Found in Xendit Dashboard → Settings → Webhooks → Verification Token
+                                            Found in payment provider dashboard → Settings → Webhooks → Verification Token
                                         </small>
                                     </div>
                                 </div>

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
+import '../config/api_config.dart';
 import '../theme/app_theme.dart';
 
 /// Shows the Xendit checkout in-app instead of handing off to an external
@@ -20,10 +21,22 @@ class _PaymentWebViewPageState extends State<PaymentWebViewPage> {
   late final WebViewController _controller;
   bool _loading = true;
   bool _finished = false;
+  bool _supported = false;
 
   @override
   void initState() {
     super.initState();
+    final initialUrl = Uri.tryParse(widget.paymentUrl);
+    final host = initialUrl?.host.toLowerCase();
+    _supported =
+        initialUrl?.scheme == 'https' &&
+        host != null &&
+        (host == 'doku.com' ||
+            host.endsWith('.doku.com') ||
+            host == 'xendit.co' ||
+            host.endsWith('.xendit.co'));
+    if (!_supported) return;
+
     _controller = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setNavigationDelegate(
@@ -41,6 +54,21 @@ class _PaymentWebViewPageState extends State<PaymentWebViewPage> {
           onNavigationRequest: (request) {
             final uri = Uri.tryParse(request.url);
             final payment = uri?.queryParameters['payment'];
+            final appCallback = Uri.parse(
+              '${ApiConfig.baseUrl}/customer/services/payment-return',
+            );
+            final isAppCallback =
+                uri != null &&
+                uri.scheme == appCallback.scheme &&
+                uri.authority == appCallback.authority &&
+                uri.path == appCallback.path;
+            if (!_finished && isAppCallback) {
+              _finished = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) Navigator.of(context).pop();
+              });
+              return NavigationDecision.prevent;
+            }
             if (!_finished &&
                 uri != null &&
                 uri.path.contains('/booking/') &&
@@ -57,7 +85,7 @@ class _PaymentWebViewPageState extends State<PaymentWebViewPage> {
           },
         ),
       )
-      ..loadRequest(Uri.parse(widget.paymentUrl));
+      ..loadRequest(initialUrl!);
   }
 
   @override
@@ -71,15 +99,21 @@ class _PaymentWebViewPageState extends State<PaymentWebViewPage> {
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
-      body: Stack(
-        children: [
-          WebViewWidget(controller: _controller),
-          if (_loading)
-            const Center(
-              child: CircularProgressIndicator(color: AppColors.ink),
+      body: !_supported
+          ? const Center(
+              child: Text(
+                'The payment link is unavailable. Please contact support.',
+              ),
+            )
+          : Stack(
+              children: [
+                WebViewWidget(controller: _controller),
+                if (_loading)
+                  const Center(
+                    child: CircularProgressIndicator(color: AppColors.ink),
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 }

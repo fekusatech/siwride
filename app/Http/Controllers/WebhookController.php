@@ -16,6 +16,7 @@ use App\Services\DriverWalletService;
 use App\Support\DriverReferralAttribution;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -28,30 +29,42 @@ class WebhookController extends Controller
 
     public function doku(Request $request, DokuConfiguration $configuration, DokuSignature $signature): JsonResponse
     {
-        $active = $configuration->active();
         $clientId = $request->header('Client-Id', '');
         $requestId = $request->header('Request-Id', '');
         $timestamp = $request->header('Request-Timestamp', '');
-        abort_unless(is_string($active['secret_key']) && filled($active['secret_key'])
-            && is_string($active['client_id']) && filled($active['client_id'])
-            && hash_equals($active['client_id'], $clientId)
+        $invoice = $request->input('order.invoice_number');
+        abort_unless($clientId !== '' && strlen($clientId) <= 255
             && $requestId !== '' && strlen($requestId) <= 128
             && preg_match('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/D', $timestamp), 403);
-        $expected = $signature->generate($clientId, $requestId, $timestamp, '/'.$request->path(), $request->getContent(), $active['secret_key']);
+        $credential = is_string($invoice) && strlen($invoice) <= 30
+            ? DB::table('doku_payments')->where('invoice_number', $invoice)->first()
+            : null;
+        abort_unless($credential && hash_equals($credential->client_id, $clientId), 403);
+        $secret = $credential->webhook_credential
+            ? Crypt::decryptString($credential->webhook_credential)
+            : $configuration->secretFor($credential->environment, $clientId);
+        abort_unless(filled($secret), 403);
+
+        $expected = $signature->generate($clientId, $requestId, $timestamp, '/'.$request->path(), $request->getContent(), $secret);
         abort_unless(hash_equals($expected, $request->header('Signature', '')), 403);
 
-        $invoice = $request->input('order.invoice_number');
         $amount = $request->input('order.amount');
         abort_unless(is_string($invoice) && strlen($invoice) <= 30
             && (is_string($amount) || is_int($amount)) && preg_match('/^\d+(\.0{1,2})?$/D', (string) $amount)
             && $request->input('order.currency', 'IDR') === 'IDR', 422);
 
-        DB::transaction(function () use ($invoice, $amount, $active, $clientId, $request): void {
+        $this->settleDokuInvoice($invoice, (string) $amount, $clientId, (string) $request->input('transaction.status'));
+
+        return response()->json(['success' => true]);
+    }
+
+    public function settleDokuInvoice(string $invoice, string $amount, string $clientId, string $status): void
+    {
+        DB::transaction(function () use ($invoice, $amount, $clientId, $status): void {
             $payment = DB::table('doku_payments')->where('invoice_number', $invoice)->lockForUpdate()->first();
-            abort_unless($payment && $payment->environment === $active['environment']
-                && $payment->client_id === $clientId && $payment->currency === 'IDR'
+            abort_unless($payment && $payment->client_id === $clientId && $payment->currency === 'IDR'
                 && bccomp((string) $payment->amount, (string) $amount, 2) === 0, 422);
-            if ($payment->status === 'paid' || $request->input('transaction.status') !== 'SUCCESS') {
+            if ($payment->status === 'paid' || $status !== 'SUCCESS') {
                 return;
             }
             $class = $payment->booking_type;
@@ -73,8 +86,6 @@ class WebhookController extends Controller
                 $booking instanceof DriverServiceBooking => $this->markDriverServiceBookingPaid($booking),
             };
         });
-
-        return response()->json(['success' => true]);
     }
 
     /**

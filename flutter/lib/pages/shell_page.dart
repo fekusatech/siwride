@@ -12,7 +12,7 @@ import 'account_page.dart';
 import 'booking_page.dart';
 import 'home_page.dart';
 import 'trips_page.dart';
-import 'web_service_page.dart';
+import 'service_booking_page.dart';
 
 class ShellPage extends StatefulWidget {
   const ShellPage({required this.auth, super.key});
@@ -81,18 +81,19 @@ class _ShellPageState extends State<ShellPage> {
     final pages = [
       HomePage(
         onBook: (service) {
-          if (WebServicePage.open(context, service)) {
+          if (ServiceBookingPage.open(context, service, auth: widget.auth)) {
             return;
           }
           Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) => BookingPage(initialService: service),
+              builder: (_) =>
+                  BookingPage(initialService: service, auth: widget.auth),
             ),
           );
         },
         onTrack: () => setState(() => _selectedIndex = 2),
       ),
-      const BookingPage(),
+      const SizedBox.shrink(),
       const TripsPage(),
       AccountPage(auth: widget.auth),
     ];
@@ -114,8 +115,17 @@ class _ShellPageState extends State<ShellPage> {
               borderRadius: BorderRadius.circular(12),
             ),
             labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-            onDestinationSelected: (index) =>
-                setState(() => _selectedIndex = index),
+            onDestinationSelected: (index) {
+              if (index == 1) {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => BookingPage(auth: widget.auth),
+                  ),
+                );
+                return;
+              }
+              setState(() => _selectedIndex = index);
+            },
             destinations: const [
               NavigationDestination(
                 icon: Icon(Icons.home_outlined, color: AppColors.muted),

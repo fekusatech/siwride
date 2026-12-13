@@ -4,16 +4,19 @@ namespace App\Services;
 
 class DokuSignature
 {
-    public function generate(string $clientId, string $requestId, string $timestamp, string $path, string $body, string $secretKey): string
+    public function generate(string $clientId, string $requestId, string $timestamp, string $path, ?string $body, #[\SensitiveParameter] string $secretKey): string
     {
-        $components = implode("\n", [
+        $components = [
             'Client-Id:'.$clientId,
             'Request-Id:'.$requestId,
             'Request-Timestamp:'.$timestamp,
             'Request-Target:'.$path,
-            'Digest:'.base64_encode(hash('sha256', $body, true)),
-        ]);
+        ];
 
-        return 'HMACSHA256='.base64_encode(hash_hmac('sha256', $components, $secretKey, true));
+        if ($body !== null) {
+            $components[] = 'Digest:'.base64_encode(hash('sha256', $body, true));
+        }
+
+        return 'HMACSHA256='.base64_encode(hash_hmac('sha256', implode("\n", $components), $secretKey, true));
     }
 }

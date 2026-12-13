@@ -8,7 +8,6 @@
         dropoff_address: string;
         date: string;
         status: string;
-        customer_name: string | null;
         driver_name: string | null;
     }
 
@@ -20,6 +19,9 @@
     let isSearching = $state(false);
     let showDropdown = $state(false);
     let searchError = $state('');
+
+    // Booking codes are "SW" + 6 characters; the server only matches full codes.
+    const MIN_CODE_LENGTH = 8;
 
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -39,7 +41,7 @@
     };
 
     const performSearch = async (query: string) => {
-        if (query.length < 2) {
+        if (query.length < MIN_CODE_LENGTH) {
             searchResults = [];
             showDropdown = false;
             return;
@@ -57,6 +59,14 @@
             if (response.ok) {
                 searchResults = data.orders || [];
                 showDropdown = searchResults.length > 0;
+                if (searchResults.length === 0) {
+                    searchError = 'No booking found with that code.';
+                }
+            } else if (response.status === 429) {
+                searchError =
+                    'Too many searches. Please wait a minute and try again.';
+                searchResults = [];
+                showDropdown = false;
             } else {
                 searchError = 'Failed to search bookings';
                 searchResults = [];
@@ -73,13 +83,14 @@
 
     const handleInput = (e: Event) => {
         const target = e.target as HTMLInputElement;
-        searchQuery = target.value;
+        searchQuery = target.value.toUpperCase().trim();
+        searchError = '';
 
         if (debounceTimer) {
             clearTimeout(debounceTimer);
         }
 
-        if (searchQuery.length >= 2) {
+        if (searchQuery.length >= MIN_CODE_LENGTH) {
             debounceTimer = setTimeout(() => {
                 performSearch(searchQuery);
             }, 300);
@@ -90,14 +101,14 @@
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.key === 'Enter' && searchQuery.length >= 2) {
+        if (e.key === 'Enter' && searchQuery.length >= MIN_CODE_LENGTH) {
             e.preventDefault();
             if (searchResults.length > 0) {
                 // Navigate to first result
                 router.visit(`/booking/${searchResults[0].booking_code}`);
             } else {
                 // Direct navigation attempt
-                router.visit(`/booking/${searchQuery.toUpperCase()}`);
+                router.visit(`/booking/${searchQuery}`);
             }
             showDropdown = false;
         }
@@ -132,7 +143,7 @@
             class="search-input"
             placeholder={variant === 'hero'
                 ? 'Enter your booking code (e.g., SWABC123)'
-                : 'Search booking code...'}
+                : 'Enter full booking code...'}
             value={searchQuery}
             oninput={handleInput}
             onkeydown={handleKeyDown}
@@ -209,12 +220,6 @@
                             <i class="fas fa-calendar"></i>
                             <span>{order.date}</span>
                         </div>
-                        {#if order.customer_name}
-                            <div class="meta-item">
-                                <i class="fas fa-user"></i>
-                                <span>{order.customer_name}</span>
-                            </div>
-                        {/if}
                     </div>
                     <div class="result-action">
                         <span>View Details</span>

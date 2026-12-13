@@ -40,12 +40,14 @@
             trip_type?: string;
             return_date?: string;
             return_time?: string;
+            pickup_lat?: number | string | null;
+            pickup_lng?: number | string | null;
+            dropoff_lat?: number | string | null;
+            dropoff_lng?: number | string | null;
         };
         vehicleCategory: VehicleCategory | null;
     }>();
 
-    // Steps: 1=Transfer Details, 2=Passenger Info, 3=Extras, 4=Summary, 5=Payment
-    let currentStep = $state(1);
     let stepError = $state('');
     let isValidatingEmail = $state(false);
     let emailError = $state('');
@@ -70,7 +72,13 @@
     // );
 
     let selectedExtras = $state<string[]>([]);
-    let agreedToTerms = $state(false);
+    let showNotes = $state(false);
+    let showSummaryMobile = $state(false);
+
+    // Phone is split into a country code and the local number, joined on submit.
+    const COUNTRY_CODES = ['+62', '+61', '+65', '+60', '+44', '+1', '+86', '+81', '+82', '+91', '+49', '+33', '+31', '+7', '+971'];
+    let phoneCode = $state('+62');
+    let phoneLocal = $state('');
 
     const form = useForm({
         customer_name: '',
@@ -90,8 +98,10 @@
             : '',
         vehicle_type: vehicleCategory?.vehicle_type || '',
         notes: '',
-        extras: [] as { label: string; price: number }[],
+        extra_ids: [] as string[],
+        flight_number: '',
         create_account: false,
+        password: '',
         password_confirmation: '',
         'g-recaptcha-response': '',
         trip_type: (transfer?.trip_type || 'one_way') as string,
@@ -103,10 +113,7 @@
 
     // Sync extras into form
     $effect(() => {
-        form.extras = selectedExtras.map((id) => {
-            const extra = EXTRAS.find((e) => e.id === id);
-            return { label: extra?.label ?? id, price: extra?.price ?? 0 };
-        });
+        form.extra_ids = selectedExtras;
     });
 
     // Pre-fill from auth customer — auto-fill when logged in
@@ -124,13 +131,68 @@
             const c = (page.props as any).auth.customer;
             form.customer_name = c.name || '';
             form.email = c.email || '';
-            if (c.phone) form.customer_phone = c.phone;
-        } else if (!useProfileData) {
-            form.customer_name = '';
-            form.email = '';
-            form.customer_phone = '';
+            if (c.phone) setPhone(c.phone);
         }
     });
+
+    /** Splits a stored phone like "+62 812..." into the code picker and local part. */
+    function setPhone(raw: string) {
+        const value = raw.replace(/\s+/g, ' ').trim();
+        const code = COUNTRY_CODES.filter((c) => value.startsWith(c)).sort((a, b) => b.length - a.length)[0];
+        if (code) {
+            phoneCode = code;
+            phoneLocal = value.slice(code.length).trim();
+        } else {
+            phoneLocal = value.replace(/^0/, '');
+        }
+    }
+
+    $effect(() => {
+        const local = phoneLocal.replace(/[^0-9\s-]/g, '').replace(/^0+/, '').trim();
+        form.customer_phone = local ? `${phoneCode} ${local}` : '';
+    });
+
+    // Keep what the customer typed if they refresh or step back to change the trip.
+    const DRAFT_KEY = 'siwride.checkout.draft';
+    onMount(() => {
+        try {
+            const draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null');
+            if (draft && !(page.props as any).auth?.customer) {
+                form.customer_name ||= draft.customer_name || '';
+                form.email ||= draft.email || '';
+                if (draft.phoneLocal && !phoneLocal) {
+                    phoneCode = draft.phoneCode || '+62';
+                    phoneLocal = draft.phoneLocal;
+                }
+            }
+            if (draft) {
+                form.flight_number ||= draft.flight_number || '';
+                form.notes ||= draft.notes || '';
+                showNotes = !!form.notes;
+                if (Array.isArray(draft.selectedExtras)) selectedExtras = draft.selectedExtras;
+            }
+        } catch {
+            /* ignore unreadable drafts */
+        }
+    });
+    $effect(() => {
+        const draft = {
+            customer_name: form.customer_name,
+            email: form.email,
+            phoneCode,
+            phoneLocal,
+            flight_number: form.flight_number,
+            notes: form.notes,
+            selectedExtras,
+        };
+        try {
+            sessionStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+        } catch {
+            /* storage unavailable */
+        }
+    });
+
+    const isAirportPickup = $derived(/airport|bandara|\(DPS\)|\bDPS\b/i.test(form.pickup_address || ''));
 
     /** Estimated zone-based price returned by /booking/estimate-price (null = no zone match). */
     let estimatedBasePrice = $state<number | null>(null);
@@ -150,7 +212,6 @@
 
     let fullPickupAddress = $state<string | null>(null);
     let fullDropoffAddress = $state<string | null>(null);
-    let flightNumber = $state('');
 
     /** Geocodes an address string via the backend (Nominatim) and returns {lat, lng, formatted} or null. */
     async function geocodeAddress(
@@ -232,20 +293,25 @@
             return;
         }
 
+        const known = (lat: unknown, lng: unknown) =>
+            lat != null && lng != null && lat !== '' && lng !== ''
+                ? { lat: Number(lat), lng: Number(lng), formatted: '' }
+                : null;
+        // Reuse the coordinates chosen on the vehicle page so the price can't drift.
         const [pickupCoords, dropoffCoords] = await Promise.all([
-            geocodeAddress(pickupAddr),
-            geocodeAddress(dropoffAddr),
+            known(transfer?.pickup_lat, transfer?.pickup_lng) ?? geocodeAddress(pickupAddr),
+            known(transfer?.dropoff_lat, transfer?.dropoff_lng) ?? geocodeAddress(dropoffAddr),
         ]);
 
         if (pickupCoords) {
             form.pickup_latitude = pickupCoords.lat;
             form.pickup_longitude = pickupCoords.lng;
-            fullPickupAddress = pickupCoords.formatted;
+            fullPickupAddress = pickupCoords.formatted || null;
         }
         if (dropoffCoords) {
             form.dropoff_latitude = dropoffCoords.lat;
             form.dropoff_longitude = dropoffCoords.lng;
-            fullDropoffAddress = dropoffCoords.formatted;
+            fullDropoffAddress = dropoffCoords.formatted || null;
         }
 
         if (pickupCoords && dropoffCoords) {
@@ -256,6 +322,7 @@
                 dropoffCoords.lng,
             );
         } else {
+            zoneError = 'We could not locate this route. Please re-select your pickup and drop-off.';
             isPricingLoaded = true;
         }
     }
@@ -271,13 +338,7 @@
      * Base price: prefer zone-estimated price; fall back to price_per_km × 40 km average;
      * final fallback is 0 (shows 'Calculating...' until resolved).
      */
-    let basePrice = $derived(
-        estimatedBasePrice !== null
-            ? estimatedBasePrice
-            : vehicleCategory
-              ? parseFloat(vehicleCategory.price_per_km) * 40 // rough avg until API responds
-              : 0,
-    );
+    let basePrice = $derived(estimatedBasePrice ?? 0);
     /**
      * Compute final price:
      * - One-way: basePrice + extrasTotal
@@ -331,9 +392,6 @@
         return null;
     });
 
-    // Default route info
-    const routeInfo = { distance: '0 km', travelTime: '0 min' };
-
     function formatDisplayDate(isoDate: string): string {
         if (!isoDate) return '';
         const [y, m, d] = isoDate.split('-').map(Number);
@@ -361,8 +419,8 @@
     };
     const validatePhone = (e: Event) => {
         const t = e.target as HTMLInputElement;
-        t.value = t.value.replace(/[^0-9+\s\-]/g, '');
-        form.customer_phone = t.value;
+        t.value = t.value.replace(/[^0-9\s\-]/g, '');
+        phoneLocal = t.value;
     };
     const validateEmailInput = (e: Event) => {
         const t = e.target as HTMLInputElement;
@@ -390,110 +448,48 @@
         });
     }
 
-    async function nextStep() {
-        stepError = '';
-        if (currentStep === 1) {
-            if (timeError) {
-                stepError = timeError;
-                return;
-            }
-            if (returnDateError) {
-                stepError = returnDateError;
-                return;
-            }
-            if (returnTimeError) {
-                stepError = returnTimeError;
-                return;
-            }
-            if (!form.pickup_address) {
-                stepError = 'Please provide a pickup location.';
-                return;
-            }
-            if (!form.dropoff_address) {
-                stepError = 'Please provide a destination.';
-                return;
-            }
-            if (!form.date) {
-                stepError = 'Please select a transfer date.';
-                return;
-            }
-            if (!form.time) {
-                stepError = 'Please select a pickup time.';
-                return;
-            }
-            currentStep = 2;
-        } else if (currentStep === 2) {
-            if (!form.customer_name || form.customer_name.length < 3) {
-                stepError = 'Please enter a valid full name.';
-                return;
-            }
-            if (!form.email || emailError) {
-                stepError = 'Please enter a valid email address.';
-                return;
-            }
-            if (
-                form.create_account &&
-                (!form.password || form.password.length < 8)
-            ) {
-                stepError = 'Password must be at least 8 characters.';
-                return;
-            }
-            if (
-                form.create_account &&
-                form.password !== form.password_confirmation
-            ) {
-                stepError = 'Passwords do not match.';
-                return;
-            }
-            if (!(page.props as any).auth?.customer && form.create_account) {
-                isValidatingEmail = true;
-                try {
-                    const res = await fetch('/booking/validate-email', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'X-CSRF-TOKEN':
-                                document
-                                    .querySelector('meta[name="csrf-token"]')
-                                    ?.getAttribute('content') || '',
-                        },
-                        body: JSON.stringify({
-                            email: form.email,
-                            create_account: form.create_account,
-                        }),
-                    });
-                    const data = await res.json();
-                    if (!data.valid) {
-                        stepError = data.message || 'Email validation failed.';
-                        isValidatingEmail = false;
-                        return;
-                    }
-                } catch {
-                    stepError = 'Unable to validate email. Please try again.';
-                    isValidatingEmail = false;
-                    return;
-                }
+    const canPay = $derived(isPricingLoaded && !zoneError && totalPrice > 0);
+
+    /** Validates the whole page at once; returns the first problem or null. */
+    async function validateAll(): Promise<string | null> {
+        if (!form.pickup_address || !form.dropoff_address) return 'Please choose your pickup and drop-off.';
+        if (!form.date) return 'Please select a transfer date.';
+        if (!form.time) return 'Please select a pickup time.';
+        if (timeError) return timeError;
+        if (isRoundTrip && (!form.return_date || !form.return_time)) return 'Please add your return date and time.';
+        if (returnDateError) return returnDateError;
+        if (returnTimeError) return returnTimeError;
+        if (!form.customer_name || form.customer_name.trim().length < 3) return 'Please enter your full name.';
+        if (!form.email || emailError) return 'Please enter a valid email address.';
+        if (phoneLocal.replace(/\D/g, '').length < 6) return 'Please enter a phone or WhatsApp number so your driver can reach you.';
+        if (form.create_account && (!form.password || form.password.length < 8)) return 'Password must be at least 8 characters.';
+        if (form.create_account && form.password !== form.password_confirmation) return 'Passwords do not match.';
+        if (recaptchaEnabled && !form['g-recaptcha-response']) return 'Please complete the reCAPTCHA verification.';
+        if (!(page.props as any).auth?.customer && form.create_account) {
+            isValidatingEmail = true;
+            try {
+                const res = await fetch('/booking/validate-email', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
+                    },
+                    body: JSON.stringify({ email: form.email, create_account: form.create_account }),
+                });
+                const data = await res.json();
+                if (!data.valid) return data.message || 'Email validation failed.';
+            } catch {
+                return 'Unable to validate email. Please try again.';
+            } finally {
                 isValidatingEmail = false;
             }
-            currentStep = 3;
-        } else if (currentStep === 3) {
-            currentStep = 4;
-        } else if (currentStep === 4) {
-            currentStep = 5;
         }
-    }
-
-    function prevStep() {
-        stepError = '';
-        if (currentStep > 1) currentStep--;
+        return null;
     }
 
     function submitForm() {
         form.transform((data) => {
-            let combinedNotes = data.notes || '';
-            if (flightNumber) {
-                combinedNotes = `Flight Number: ${flightNumber}\n\n${combinedNotes}`;
-            }
+            const combinedNotes = data.notes || '';
 
             let finalPickup = data.pickup_address;
             if (
@@ -524,10 +520,20 @@
                 pickup_address: finalPickup,
                 dropoff_address: finalDropoff,
                 notes: combinedNotes.trim(),
+                flight_number: (data.flight_number || '').trim().toUpperCase(),
             };
         }).post('/orders', {
             onSuccess: () => {
+                try {
+                    sessionStorage.removeItem(DRAFT_KEY);
+                } catch {
+                    /* ignore */
+                }
                 form.reset();
+            },
+            onError: (errors) => {
+                stepError = Object.values(errors)[0] as string;
+                document.querySelector('.checkout-main')?.scrollIntoView({ behavior: 'smooth' });
             },
             onFinish: () => {
                 form['g-recaptcha-response'] = '';
@@ -547,29 +553,24 @@
         });
     }
 
-    function handleSubmit(e: Event) {
+    async function handleSubmit(e: Event) {
         e.preventDefault();
-        if (currentStep === 4) {
-            if (!agreedToTerms) {
-                stepError =
-                    'You must agree to the Terms & Conditions to proceed.';
-                return;
-            }
-            if (recaptchaEnabled && !form['g-recaptcha-response']) {
-                stepError = 'Please complete the reCAPTCHA verification.';
-                return;
-            }
-            submitForm();
+        stepError = '';
+        if (!canPay) return;
+        const problem = await validateAll();
+        if (problem) {
+            stepError = problem;
+            document.querySelector('.checkout-main')?.scrollIntoView({ behavior: 'smooth' });
             return;
         }
-        nextStep();
+        submitForm();
     }
 
     let recaptchaWidgetId = $state<number | null>(null);
 
     /**
      * Explicitly renders the reCAPTCHA widget inside #checkout-recaptcha-container.
-     * Called after the DOM element is guaranteed to exist (step 4 is active).
+     * Called once the page has mounted (the container is always rendered).
      */
     function renderRecaptchaWidget() {
         if (!recaptchaEnabled) return;
@@ -627,20 +628,11 @@
         }
     }
 
-    // When user reaches step 4, render the reCAPTCHA widget after DOM updates
-    $effect(() => {
-        if (currentStep === 4 && recaptchaEnabled) {
-            // Use a microtask to wait for Svelte DOM update
+    onMount(() => {
+        if (recaptchaEnabled) {
             setTimeout(() => renderRecaptchaWidget(), 50);
         }
     });
-
-    const stepLabels = [
-        'Transfer Details',
-        'Passenger Info',
-        'Extras',
-        'Confirmation',
-    ];
 
     onMount(() => {
         // Tick every 60 seconds so the "Earliest pickup" notice and validation
@@ -664,658 +656,406 @@
 <div class="page-wrapper">
     <Header />
 
-    <section class="page-header">
-        <div class="page-header__bg"></div>
-        <div class="page-header__shape-one"></div>
-        <div class="page-header__shape-two"></div>
+    <div class="co-head">
         <div class="container">
-            <h2 class="page-header__title bw-split-in-right">
-                Complete Your Booking
-            </h2>
-            <ul class="travhub-breadcrumb list-unstyled">
-                <li><a href="/">Home</a></li>
-                <li><a href="/booking">Book a Transfer</a></li>
-                <li><span>Checkout</span></li>
-            </ul>
+            <ol class="co-progress" aria-label="Booking progress">
+                <li class="co-progress__done"><i class="fas fa-check"></i> Vehicle</li>
+                <li class="co-progress__current" aria-current="step">Your details</li>
+                <li>Payment</li>
+            </ol>
+            <h2 class="co-head__title">Complete your booking</h2>
         </div>
-    </section>
+    </div>
 
-    <section style="padding: 60px 0 100px; background: #f4f7f9;">
+    <section class="co-section">
         <div class="container">
-            <div class="checkout-layout">
-                <!-- Left: Multi-step form -->
-                <div class="checkout-main">
-                    <!-- Stepper -->
-                    <div class="stepper">
-                        {#each stepLabels as label, i}
-                            <div
-                                class="stepper-item {currentStep > i + 1
-                                    ? 'completed'
-                                    : ''} {currentStep === i + 1
-                                    ? 'active'
-                                    : ''}"
-                            >
-                                <div class="stepper-circle">
-                                    {#if currentStep > i + 1}
-                                        <i class="fas fa-check"></i>
-                                    {:else}
-                                        {i + 1}
-                                    {/if}
-                                </div>
-                                <span class="stepper-label">{label}</span>
-                            </div>
-                            {#if i < stepLabels.length - 1}
-                                <div
-                                    class="stepper-line {currentStep > i + 1
-                                        ? 'active'
-                                        : ''}"
-                                ></div>
-                            {/if}
-                        {/each}
-                    </div>
+            <!-- Mobile: collapsible order summary, like the total bar on Welcome Pickups -->
+            <button
+                type="button"
+                class="co-mobile-summary"
+                aria-expanded={showSummaryMobile}
+                onclick={() => (showSummaryMobile = !showSummaryMobile)}
+            >
+                <span>
+                    <strong>{vehicleCategory?.title ?? 'Transfer'}</strong>
+                    <small>{form.date ? formatDisplayDate(form.date) : ''}{form.time ? ` · ${formatTime12(form.time)}` : ''}</small>
+                </span>
+                <span class="co-mobile-summary__total">
+                    {#if !isPricingLoaded}
+                        <i class="fas fa-spinner fa-spin"></i>
+                    {:else}
+                        {formatRupiah(totalPrice)}
+                    {/if}
+                    <i class="fas fa-chevron-{showSummaryMobile ? 'up' : 'down'}"></i>
+                </span>
+            </button>
 
+            <div class="checkout-layout">
+                <div class="checkout-main">
                     {#if stepError}
-                        <div class="alert-error">
+                        <div class="alert-error" role="alert">
                             <i class="fas fa-exclamation-circle"></i>
                             {stepError}
                         </div>
                     {/if}
 
-                    <form onsubmit={handleSubmit}>
-                        <!-- STEP 1: Transfer Details -->
-                        {#if currentStep === 1}
-                            <div class="step-card">
-                                <div class="step-card__header">
-                                    <h4>Step 1. Transfer Details</h4>
-                                    <p>
-                                        Verify your pickup and drop-off
-                                        information
-                                    </p>
+                    <form onsubmit={handleSubmit} novalidate>
+                        <!-- Trip: read-only summary, edit goes back to the vehicle page with everything filled -->
+                        <div class="step-card">
+                            <div class="step-card__header co-card-head">
+                                <div>
+                                    <h4>Your trip</h4>
+                                    <p>{isRoundTrip ? 'Round-trip · outbound and return' : 'One-way transfer'}</p>
                                 </div>
-                                <div class="step-card__body">
-                                    <!-- Hidden round-trip fields -->
-                                    <input type="hidden" bind:value={form.trip_type} />
-                                    <input type="hidden" bind:value={form.return_date} />
-                                    <input type="hidden" bind:value={form.return_time} />
-
-                                    {#if isRoundTrip}
-                                        <div class="co-round-trip-badge">
-                                            <i class="fas fa-exchange-alt"></i>
-                                            <span><strong>Round-Trip Booking</strong> — Outbound + Return included in this order</span>
-                                        </div>
-                                    {/if}
-                                    <div class="helper-notice">
-                                        <i class="fas fa-info-circle"></i>
-                                        Please check your actual address. If you see
-                                        a mistake you can correct it here.
-                                    </div>
-                                    <div class="form-row">
-                                        <div class="form-group">
-                                            <div style="display: flex; justify-content: space-between; align-items: center;">
-                                                <label class="form-label mb-0">Departure (Pickup) *</label>
-                                                <button type="button" onclick={editTransferDetails} style="background: none; border: none; color: var(--travhub-base); font-size: 11px; font-weight: 700; cursor: pointer; padding: 0; text-transform: uppercase;">
-                                                    <i class="fas fa-edit"></i> Edit
-                                                </button>
-                                            </div>
-                                            <input
-                                                id="co_pickup"
-                                                type="text"
-                                                value={form.pickup_address}
-                                                class="premium-input"
-                                                readonly
-                                                style="background-color: #f1f5f9; cursor: not-allowed; color: #475569;"
-                                            />
-                                        </div>
-                                        <div class="form-group">
-                                            <div style="display: flex; justify-content: space-between; align-items: center;">
-                                                <label class="form-label mb-0">Destination (Drop-off) *</label>
-                                                <button type="button" onclick={editTransferDetails} style="background: none; border: none; color: var(--travhub-base); font-size: 11px; font-weight: 700; cursor: pointer; padding: 0; text-transform: uppercase;">
-                                                    <i class="fas fa-edit"></i> Edit
-                                                </button>
-                                            </div>
-                                            <input
-                                                id="co_dropoff"
-                                                type="text"
-                                                value={form.dropoff_address}
-                                                class="premium-input"
-                                                readonly
-                                                style="background-color: #f1f5f9; cursor: not-allowed; color: #475569;"
-                                            />
-                                        </div>
-                                    </div>
-                                    <div class="form-row">
-                                        <div class="form-group">
-                                            <label class="form-label"
-                                                >Departure Date *</label
-                                            >
-                                            <DatePicker
-                                                id="co_date"
-                                                bind:value={form.date}
-                                                placeholder="Select pickup date"
-                                                required
-                                            />
-                                        </div>
-                                        <div class="form-group">
-                                            <label class="form-label"
-                                                >Departure Time *</label
-                                            >
-                                            <TimePicker
-                                                id="co_time"
-                                                bind:value={form.time}
-                                                placeholder="Select pickup time"
-                                                required
-                                                {minTime}
-                                            />
-                                            {#if minTime}
-                                                <p
-                                                    class="co-time-notice"
-                                                    style="font-size:13px;"
-                                                >
-                                                    <i
-                                                        class="fas fa-info-circle"
-                                                    ></i>
-                                                    Earliest pickup today:
-                                                    <strong
-                                                        >{formatEarliestTime(
-                                                            form.date,
-                                                            now,
-                                                        )}</strong
-                                                    >
-                                                </p>
-                                            {/if}
-                                            {#if timeError}
-                                                <p style="color: #dc2626; font-size: 12px; margin-top: 4px; font-weight: 500;"><i class="fas fa-exclamation-circle"></i> {timeError}</p>
-                                            {/if}
-                                        </div>
-                                    </div>
-                                    {#if isRoundTrip}
-                                        <div class="co-return-trip-section">
-                                            <div class="co-return-trip-header">
-                                                <i class="fas fa-undo-alt"></i>
-                                                Return Trip Details
-                                            </div>
-                                            <div class="form-row">
-                                                <div class="form-group">
-                                                    <label class="form-label">Return Date *</label>
-                                                    <DatePicker
-                                                        id="co_return_date"
-                                                        bind:value={form.return_date}
-                                                        placeholder="Select return date"
-                                                        required={isRoundTrip}
-                                                        minDate={form.date}
-                                                    />
-                                                    {#if returnDateError}
-                                                        <p style="color: #dc2626; font-size: 12px; margin-top: 4px; font-weight: 500;"><i class="fas fa-exclamation-circle"></i> {returnDateError}</p>
-                                                    {/if}
-                                                </div>
-                                                <div class="form-group">
-                                                    <label class="form-label">Return Pickup Time *</label>
-                                                    <TimePicker
-                                                        id="co_return_time"
-                                                        bind:value={form.return_time}
-                                                        placeholder="Select return time"
-                                                        required={isRoundTrip}
-                                                        minTime={returnMinTime}
-                                                    />
-                                                    {#if returnTimeError}
-                                                        <p style="color: #dc2626; font-size: 12px; margin-top: 4px; font-weight: 500;"><i class="fas fa-exclamation-circle"></i> {returnTimeError}</p>
-                                                    {/if}
-                                                </div>
-                                            </div>
-                                            <p class="co-return-note">
-                                                <i class="fas fa-info-circle"></i>
-                                                Return route is automatically reversed: <strong>{form.dropoff_address || transfer?.dropoff || '—'}</strong> → <strong>{form.pickup_address || transfer?.pickup || '—'}</strong>
-                                            </p>
-                                        </div>
-                                    {/if}
-                                </div>
+                                <button type="button" class="co-link-btn" onclick={editTransferDetails}>
+                                    <i class="fas fa-pen"></i> Change
+                                </button>
                             </div>
-                        {/if}
-
-                        <!-- STEP 2: Passenger Information -->
-                        {#if currentStep === 2}
-                            <div class="step-card">
-                                <div class="step-card__header">
-                                    <h4>Step 2. Passenger Information</h4>
-                                    <p>Tell us who is travelling</p>
-                                </div>
-                                <div class="step-card__body">
-                                    {#if (page.props as any).auth?.customer}
-                                        <div class="use-profile-box">
-                                            <label class="checkbox-label">
-                                                <input
-                                                    type="checkbox"
-                                                    bind:checked={
-                                                        useProfileData
-                                                    }
-                                                />
-                                                Use my saved profile information
-                                            </label>
+                            <div class="step-card__body">
+                                <div class="co-trip">
+                                    <div class="co-trip__route">
+                                        <div class="sidebar-route-point">
+                                            <span class="sidebar-route-dot sidebar-route-dot--from"></span>
+                                            <span class="sidebar-route-text">{form.pickup_address || '—'}</span>
                                         </div>
-                                    {/if}
-                                    <div class="form-row">
-                                        <div class="form-group">
-                                            <label class="form-label"
-                                                >Full Name *</label
-                                            >
-                                            <input
-                                                type="text"
-                                                value={form.customer_name}
-                                                oninput={validateName}
-                                                class="premium-input"
-                                                placeholder="Enter your full name"
-                                                minlength="3"
-                                                maxlength="100"
-                                                disabled={useProfileData}
-                                            />
-                                        </div>
-                                        <div class="form-group">
-                                            <label class="form-label"
-                                                >Email Address *</label
-                                            >
-                                            <input
-                                                type="email"
-                                                value={form.email}
-                                                oninput={validateEmailInput}
-                                                class="premium-input {emailError
-                                                    ? 'input-error'
-                                                    : ''}"
-                                                placeholder="your.email@example.com"
-                                                maxlength="100"
-                                                disabled={useProfileData}
-                                            />
-                                            {#if emailError}<small
-                                                    class="error-text"
-                                                    >{emailError}</small
-                                                >{/if}
+                                        <div class="sidebar-route-line"></div>
+                                        <div class="sidebar-route-point">
+                                            <span class="sidebar-route-dot sidebar-route-dot--to"></span>
+                                            <span class="sidebar-route-text">{form.dropoff_address || '—'}</span>
                                         </div>
                                     </div>
-                                    <div class="form-row">
-                                        <div class="form-group">
-                                            <label class="form-label"
-                                                >Phone / WhatsApp</label
-                                            >
-                                            <input
-                                                type="tel"
-                                                value={form.customer_phone}
-                                                oninput={validatePhone}
-                                                class="premium-input"
-                                                placeholder="+60 12 345 6789"
-                                                maxlength="20"
-                                                disabled={useProfileData && !!(page.props as any).auth?.customer?.phone}
-                                            />
-                                        </div>
-                                        <div class="form-group">
-                                            <label class="form-label"
-                                                >Flight Number</label
-                                            >
-                                            <input
-                                                type="text"
-                                                bind:value={flightNumber}
-                                                class="premium-input"
-                                                placeholder="e.g. MH 123 (Optional)"
-                                                maxlength="50"
-                                            />
-                                        </div>
-                                    </div>
-                                    {#if !(page.props as any).auth?.customer}
-                                        <div class="create-account-box">
-                                            <label class="checkbox-label">
-                                                <input
-                                                    type="checkbox"
-                                                    bind:checked={
-                                                        form.create_account
-                                                    }
-                                                />
-                                                Create an account for faster booking
-                                                next time
-                                            </label>
-                                            <span class="login-link"
-                                                >Already have an account? <a
-                                                    href="/customer/login"
-                                                    >Login here</a
-                                                ></span
-                                            >
-                                        </div>
-                                        {#if form.create_account}
-                                            <div
-                                                class="form-row"
-                                                style="margin-top: 16px;"
-                                            >
-                                                <div class="form-group">
-                                                    <label class="form-label"
-                                                        >Password *</label
-                                                    >
-                                                    <div class="pw-wrap">
-                                                        <input
-                                                            type={showPassword
-                                                                ? 'text'
-                                                                : 'password'}
-                                                            bind:value={
-                                                                form.password
-                                                            }
-                                                            class="premium-input"
-                                                            placeholder="Min. 8 characters"
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            class="pw-toggle"
-                                                            onclick={() =>
-                                                                (showPassword =
-                                                                    !showPassword)}
-                                                            ><i
-                                                                class="fas {showPassword
-                                                                    ? 'fa-eye-slash'
-                                                                    : 'fa-eye'}"
-                                                            ></i></button
-                                                        >
-                                                    </div>
-                                                </div>
-                                                <div class="form-group">
-                                                    <label class="form-label"
-                                                        >Confirm Password *</label
-                                                    >
-                                                    <div class="pw-wrap">
-                                                        <input
-                                                            type={showConfirmPassword
-                                                                ? 'text'
-                                                                : 'password'}
-                                                            bind:value={
-                                                                form.password_confirmation
-                                                            }
-                                                            class="premium-input"
-                                                            placeholder="Repeat password"
-                                                        />
-                                                        <button
-                                                            type="button"
-                                                            class="pw-toggle"
-                                                            onclick={() =>
-                                                                (showConfirmPassword =
-                                                                    !showConfirmPassword)}
-                                                            ><i
-                                                                class="fas {showConfirmPassword
-                                                                    ? 'fa-eye-slash'
-                                                                    : 'fa-eye'}"
-                                                            ></i></button
-                                                        >
-                                                    </div>
-                                                </div>
-                                            </div>
+                                    <div class="co-trip__meta">
+                                        <span><i class="fas fa-calendar-alt"></i> {form.date ? formatDisplayDate(form.date) : '—'}</span>
+                                        <span><i class="fas fa-users"></i> {form.passengers} {Number(form.passengers) === 1 ? 'passenger' : 'passengers'}</span>
+                                        {#if exactDistanceStr}
+                                            <span><i class="fas fa-road"></i> {exactDistanceStr}{exactDurationStr ? ` · ${exactDurationStr}` : ''}</span>
                                         {/if}
-                                    {/if}
-                                </div>
-                            </div>
-                        {/if}
-
-                        <!-- STEP 3: Additional Services -->
-                        {#if currentStep === 3}
-                            <div class="step-card">
-                                <div class="step-card__header">
-                                    <h4>Step 3. Additionally</h4>
-                                    <p>Enhance your transfer experience</p>
-                                </div>
-                                <div class="step-card__body">
-                                    <div class="extras-list">
-                                        {#each EXTRAS as extra}
-                                            <label
-                                                class="extra-card {selectedExtras.includes(
-                                                    extra.id,
-                                                )
-                                                    ? 'extra-card--selected'
-                                                    : ''}"
-                                            >
-                                                <input
-                                                    type="checkbox"
-                                                    class="extra-checkbox"
-                                                    checked={selectedExtras.includes(
-                                                        extra.id,
-                                                    )}
-                                                    onchange={() => {
-                                                        if (
-                                                            selectedExtras.includes(
-                                                                extra.id,
-                                                            )
-                                                        ) {
-                                                            selectedExtras =
-                                                                selectedExtras.filter(
-                                                                    (id) =>
-                                                                        id !==
-                                                                        extra.id,
-                                                                );
-                                                        } else {
-                                                            selectedExtras = [
-                                                                ...selectedExtras,
-                                                                extra.id,
-                                                            ];
-                                                        }
-                                                    }}
-                                                />
-                                                <div
-                                                    class="extra-card__content"
-                                                >
-                                                    <div
-                                                        class="extra-card__top"
-                                                    >
-                                                        <span
-                                                            class="extra-label"
-                                                            >{extra.label}</span
-                                                        >
-                                                        {#if extra.price > 0}
-                                                            <span
-                                                                class="extra-price"
-                                                                >+{formatRupiah(
-                                                                    isRoundTrip ? extra.price * 2 : extra.price,
-                                                                )}</span
-                                                            >
-                                                        {:else}
-                                                            <span
-                                                                class="extra-price extra-price--free"
-                                                                >Free</span
-                                                            >
-                                                        {/if}
-                                                    </div>
-                                                    <p class="extra-desc">
-                                                        {extra.description}
-                                                    </p>
-                                                </div>
-                                                <div
-                                                    class="extra-check-icon {selectedExtras.includes(
-                                                        extra.id,
-                                                    )
-                                                        ? 'visible'
-                                                        : ''}"
-                                                >
-                                                    <i class="fas fa-check"></i>
-                                                </div>
-                                            </label>
-                                        {/each}
-                                    </div>
-                                    <div
-                                        class="form-group"
-                                        style="margin-top: 24px;"
-                                    >
-                                        <label class="form-label"
-                                            >Comments to the order</label
-                                        >
-                                        <textarea
-                                            bind:value={form.notes}
-                                            rows="3"
-                                            class="premium-input"
-                                            placeholder="e.g. Non-standard luggage, special requirements..."
-                                            style="resize: vertical;"
-                                        ></textarea>
                                     </div>
                                 </div>
-                            </div>
-                        {/if}
 
-                        <!-- STEP 4: CONFIRMATION -->
-                        {#if currentStep === 4}
-                            <div class="step-card bw-split-in-up">
-                                <div class="step-card__header">
-                                    <h4>Confirmation</h4>
-                                    <p>Review your booking and confirm.</p>
-                                </div>
-                                <div class="step-card__body">
-                                    <div
-                                        class="terms-box"
-                                        style="margin-top: 10px;"
-                                    >
-                                        <label class="terms-label">
+                                <div class="form-row co-trip__times">
+                                    <div class="form-group">
+                                        <label class="form-label" for="co_time">Pickup time *</label>
+                                        <TimePicker
+                                            id="co_time"
+                                            bind:value={form.time}
+                                            placeholder="Select pickup time"
+                                            required
+                                            {minTime}
+                                        />
+                                        {#if minTime}
+                                            <p class="co-time-notice" style="font-size:13px;">
+                                                <i class="fas fa-info-circle"></i>
+                                                Earliest pickup today: <strong>{formatEarliestTime(form.date, now)}</strong>
+                                            </p>
+                                        {/if}
+                                        {#if timeError}
+                                            <p class="co-field-error"><i class="fas fa-exclamation-circle"></i> {timeError}</p>
+                                        {/if}
+                                    </div>
+                                    {#if isAirportPickup}
+                                        <div class="form-group">
+                                            <label class="form-label" for="co_flight">Flight number</label>
                                             <input
-                                                type="checkbox"
-                                                bind:checked={agreedToTerms}
-                                                class="terms-checkbox"
+                                                id="co_flight"
+                                                type="text"
+                                                bind:value={form.flight_number}
+                                                class="premium-input"
+                                                placeholder="e.g. GA 401"
+                                                maxlength="20"
+                                                autocomplete="off"
                                             />
-                                            <span>
-                                                I agree to the <a
-                                                    href="/terms"
-                                                    target="_blank"
-                                                    >Terms &amp; Conditions</a
-                                                > of service
-                                            </span>
-                                        </label>
-                                        <p
-                                            class="terms-provider"
-                                            style="margin-top: 15px; font-size: 14px; color: #64748b;"
-                                        >
-                                            By clicking "Complete Booking", you
-                                            will be redirected to Xendit's
-                                            secure payment gateway to choose
-                                            your preferred payment method and
-                                            complete the transaction.
-                                        </p>
-                                    </div>
-
-                                    {#if recaptchaEnabled}
-                                        <div
-                                            class="recaptcha-wrapper"
-                                            style="margin-top: 20px;"
-                                        >
-                                            <div
-                                                id="checkout-recaptcha-container"
-                                            ></div>
-                                            {#if form.errors['g-recaptcha-response']}
-                                                <div
-                                                    class="error-text"
-                                                    style="margin-top: 6px; color: #dc3545; font-size: 14px;"
-                                                >
-                                                    {form.errors[
-                                                        'g-recaptcha-response'
-                                                    ]}
-                                                </div>
-                                            {/if}
+                                            <small class="co-hint">Helps your driver plan around delays.</small>
                                         </div>
                                     {/if}
-
-                                    <div
-                                        class="security-badges"
-                                        style="margin-top: 24px; display: flex; gap: 15px; flex-wrap: wrap; color: #64748b; font-size: 13px;"
-                                    >
-                                        <span
-                                            ><i
-                                                class="fas fa-shield-alt text-success"
-                                            ></i> SSL Secured</span
-                                        >
-                                        <span
-                                            ><i class="fas fa-lock text-primary"
-                                            ></i> Powered by Xendit</span
-                                        >
-                                    </div>
                                 </div>
-                            </div>
-                        {/if}
 
-                        <!-- Navigation Buttons -->
-                        <div class="step-nav">
-                            {#if currentStep > 1}
-                                <button
-                                    type="button"
-                                    class="btn-back"
-                                    onclick={prevStep}
-                                >
-                                    <i class="fas fa-arrow-left"></i> Back
-                                </button>
-                            {:else}
-                                <a
-                                    href="/booking/airport-transfer?pickup={encodeURIComponent(
-                                        transfer?.pickup || '',
-                                    )}&dropoff={encodeURIComponent(
-                                        transfer?.dropoff || '',
-                                    )}&date={transfer?.date ||
-                                        ''}&time={encodeURIComponent(
-                                        transfer?.time || '',
-                                    )}&passengers={transfer?.passengers || '1'}"
-                                    class="btn-back"
-                                >
-                                    <i class="fas fa-arrow-left"></i> Back to Vehicles
-                                </a>
-                            {/if}
-
-                            {#if currentStep < 4}
-                                <button
-                                    type="button"
-                                    class="btn-next"
-                                    onclick={nextStep}
-                                    disabled={isValidatingEmail}
-                                >
-                                    {#if isValidatingEmail}
-                                        Validating... <i
-                                            class="fas fa-spinner fa-spin"
-                                        ></i>
-                                    {:else}
-                                        Continue <i class="fas fa-arrow-right"
-                                        ></i>
-                                    {/if}
-                                </button>
-                            {:else}
-                                {#if form.errors.payment_method}
-                                    <div
-                                        class="checkout-error-alert"
-                                        style="color: #e74c3c; background: #fadbd8; padding: 10px; border-radius: 6px; margin-bottom: 15px; width: 100%; text-align: left;"
-                                    >
-                                        <i class="fas fa-exclamation-circle"
-                                        ></i>
-                                        {form.errors.payment_method}
+                                {#if isRoundTrip}
+                                    <div class="co-return-trip-section">
+                                        <div class="co-return-trip-header">
+                                            <i class="fas fa-undo-alt"></i>
+                                            Return: {form.dropoff_address || '—'} → {form.pickup_address || '—'}
+                                        </div>
+                                        <div class="form-row">
+                                            <div class="form-group">
+                                                <label class="form-label" for="co_return_date">Return date *</label>
+                                                <DatePicker
+                                                    id="co_return_date"
+                                                    bind:value={form.return_date}
+                                                    placeholder="Select return date"
+                                                    required={isRoundTrip}
+                                                    minDate={form.date}
+                                                />
+                                                {#if returnDateError}
+                                                    <p class="co-field-error"><i class="fas fa-exclamation-circle"></i> {returnDateError}</p>
+                                                {/if}
+                                            </div>
+                                            <div class="form-group">
+                                                <label class="form-label" for="co_return_time">Return pickup time *</label>
+                                                <TimePicker
+                                                    id="co_return_time"
+                                                    bind:value={form.return_time}
+                                                    placeholder="Select return time"
+                                                    required={isRoundTrip}
+                                                    minTime={returnMinTime}
+                                                />
+                                                {#if returnTimeError}
+                                                    <p class="co-field-error"><i class="fas fa-exclamation-circle"></i> {returnTimeError}</p>
+                                                {/if}
+                                            </div>
+                                        </div>
                                     </div>
                                 {/if}
+                            </div>
+                        </div>
+
+                        <!-- Contact -->
+                        <div class="step-card">
+                            <div class="step-card__header">
+                                <h4>Your details</h4>
+                                <p>We send your booking and driver details here.</p>
+                            </div>
+                            <div class="step-card__body">
+                                {#if (page.props as any).auth?.customer}
+                                    <div class="use-profile-box">
+                                        <label class="checkbox-label">
+                                            <input type="checkbox" bind:checked={useProfileData} />
+                                            Use my saved profile information
+                                        </label>
+                                    </div>
+                                {/if}
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label class="form-label" for="co_name">Full name *</label>
+                                        <input
+                                            id="co_name"
+                                            type="text"
+                                            value={form.customer_name}
+                                            oninput={validateName}
+                                            class="premium-input"
+                                            placeholder="As on your passport or ID"
+                                            minlength="3"
+                                            maxlength="100"
+                                            autocomplete="name"
+                                            disabled={useProfileData}
+                                        />
+                                    </div>
+                                    <div class="form-group">
+                                        <label class="form-label" for="co_email">Email *</label>
+                                        <input
+                                            id="co_email"
+                                            type="email"
+                                            value={form.email}
+                                            oninput={validateEmailInput}
+                                            class="premium-input {emailError ? 'input-error' : ''}"
+                                            placeholder="you@example.com"
+                                            maxlength="100"
+                                            autocomplete="email"
+                                            disabled={useProfileData}
+                                        />
+                                        {#if emailError}<small class="error-text">{emailError}</small>{/if}
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label class="form-label" for="co_phone">Phone / WhatsApp *</label>
+                                    <div class="co-phone">
+                                        <select
+                                            class="premium-input co-phone__code"
+                                            bind:value={phoneCode}
+                                            aria-label="Country code"
+                                        >
+                                            {#each COUNTRY_CODES as code}
+                                                <option value={code}>{code}</option>
+                                            {/each}
+                                        </select>
+                                        <input
+                                            id="co_phone"
+                                            type="tel"
+                                            value={phoneLocal}
+                                            oninput={validatePhone}
+                                            class="premium-input"
+                                            placeholder="812 3456 7890"
+                                            maxlength="20"
+                                            autocomplete="tel-national"
+                                            inputmode="tel"
+                                        />
+                                    </div>
+                                    <small class="co-hint">Your driver contacts you on this number on the day.</small>
+                                </div>
+
+                                {#if !(page.props as any).auth?.customer}
+                                    <div class="create-account-box">
+                                        <label class="checkbox-label">
+                                            <input type="checkbox" bind:checked={form.create_account} />
+                                            Create an account for faster booking next time
+                                        </label>
+                                        <span class="login-link">Already have an account? <a href="/customer/login">Log in</a></span>
+                                    </div>
+                                    {#if form.create_account}
+                                        <div class="form-row" style="margin-top: 16px;">
+                                            <div class="form-group">
+                                                <label class="form-label" for="co_password">Password *</label>
+                                                <div class="pw-wrap">
+                                                    <input
+                                                        id="co_password"
+                                                        type={showPassword ? 'text' : 'password'}
+                                                        bind:value={form.password}
+                                                        class="premium-input"
+                                                        placeholder="Min. 8 characters"
+                                                        autocomplete="new-password"
+                                                    />
+                                                    <button type="button" class="pw-toggle" aria-label="Show password" onclick={() => (showPassword = !showPassword)}>
+                                                        <i class="fas {showPassword ? 'fa-eye-slash' : 'fa-eye'}"></i>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div class="form-group">
+                                                <label class="form-label" for="co_password2">Confirm password *</label>
+                                                <div class="pw-wrap">
+                                                    <input
+                                                        id="co_password2"
+                                                        type={showConfirmPassword ? 'text' : 'password'}
+                                                        bind:value={form.password_confirmation}
+                                                        class="premium-input"
+                                                        placeholder="Repeat password"
+                                                        autocomplete="new-password"
+                                                    />
+                                                    <button type="button" class="pw-toggle" aria-label="Show password" onclick={() => (showConfirmPassword = !showConfirmPassword)}>
+                                                        <i class="fas {showConfirmPassword ? 'fa-eye-slash' : 'fa-eye'}"></i>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    {/if}
+                                {/if}
+                            </div>
+                        </div>
+
+                        <!-- Extras + notes -->
+                            <div class="step-card">
+                                <div class="step-card__header">
+                                    <h4>Extras <span class="co-optional">optional</span></h4>
+                                </div>
+                                <div class="step-card__body">
+                                    {#if EXTRAS.length > 0}
+                                        <div class="extras-list">
+                                            {#each EXTRAS as extra}
+                                                {@const isOn = selectedExtras.includes(extra.id)}
+                                                <label class="extra-card {isOn ? 'extra-card--selected' : ''}">
+                                                    <input
+                                                        type="checkbox"
+                                                        class="extra-checkbox"
+                                                        checked={isOn}
+                                                        onchange={() => {
+                                                            selectedExtras = isOn
+                                                                ? selectedExtras.filter((id) => id !== extra.id)
+                                                                : [...selectedExtras, extra.id];
+                                                        }}
+                                                    />
+                                                    <div class="extra-card__content">
+                                                        <div class="extra-card__top">
+                                                            <span class="extra-label">{extra.label}</span>
+                                                            {#if extra.price > 0}
+                                                                <span class="extra-price">+{formatRupiah(isRoundTrip ? extra.price * 2 : extra.price)}</span>
+                                                            {:else}
+                                                                <span class="extra-price extra-price--free">Free</span>
+                                                            {/if}
+                                                        </div>
+                                                        <p class="extra-desc">{extra.description}</p>
+                                                    </div>
+                                                    <div class="extra-check-icon {isOn ? 'visible' : ''}">
+                                                        <i class="fas fa-check"></i>
+                                                    </div>
+                                                </label>
+                                            {/each}
+                                        </div>
+                                    {/if}
+                                    {#if showNotes}
+                                        <div class="form-group" style="margin-top: 16px;">
+                                            <label class="form-label" for="co_notes">Notes for the driver</label>
+                                            <textarea
+                                                id="co_notes"
+                                                bind:value={form.notes}
+                                                rows="3"
+                                                class="premium-input"
+                                                placeholder="Bulky luggage, surfboard, wheelchair, hotel tower or gate…"
+                                                style="resize: vertical;"
+                                            ></textarea>
+                                        </div>
+                                    {:else}
+                                        <button type="button" class="co-link-btn co-add-notes" onclick={() => (showNotes = true)}>
+                                            <i class="fas fa-plus"></i> Add notes for the driver
+                                        </button>
+                                    {/if}
+                                </div>
+                            </div>
+
+                        <!-- Pay -->
+                        <div class="step-card co-pay">
+                            <div class="step-card__body">
+                                {#if recaptchaEnabled}
+                                    <div class="recaptcha-wrapper" style="margin-bottom: 16px;">
+                                        <div id="checkout-recaptcha-container"></div>
+                                        {#if form.errors['g-recaptcha-response']}
+                                            <div class="error-text" style="margin-top: 6px;">{form.errors['g-recaptcha-response']}</div>
+                                        {/if}
+                                    </div>
+                                {/if}
+
+                                <div class="co-pay__total">
+                                    <span>Total to pay</span>
+                                    <strong>
+                                        {#if !isPricingLoaded}
+                                            <i class="fas fa-spinner fa-spin"></i>
+                                        {:else}
+                                            {formatRupiah(totalPrice)}
+                                        {/if}
+                                    </strong>
+                                </div>
+
                                 <button
                                     type="submit"
-                                    class="btn-submit"
-                                    disabled={form.processing ||
-                                        !agreedToTerms ||
-                                        !!zoneError}
+                                    class="btn-submit co-pay__btn"
+                                    disabled={form.processing || isValidatingEmail || !canPay}
                                 >
-                                    {#if form.processing}
-                                        <i class="fas fa-spinner fa-spin"></i> Processing...
+                                    {#if form.processing || isValidatingEmail}
+                                        <i class="fas fa-spinner fa-spin"></i> Processing…
+                                    {:else if !isPricingLoaded}
+                                        <i class="fas fa-spinner fa-spin"></i> Calculating price…
                                     {:else}
-                                        <i class="fas fa-lock"></i> Pay {formatRupiah(
-                                            totalPrice,
-                                        )} Securely
+                                        <i class="fas fa-lock"></i> Pay {formatRupiah(totalPrice)}
                                     {/if}
                                 </button>
-                            {/if}
+
+                                <p class="co-pay__legal">
+                                    You'll pay on our secure payment page. By paying you agree to our
+                                    <a href="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</a>.
+                                </p>
+
+                                <ul class="co-trust">
+                                    <li><i class="fas fa-tag"></i> Price is per vehicle, not per person</li>
+                                    <li><i class="fas fa-undo"></i> Changed your mind? Cancel for free any time before you pay</li>
+                                    {#if settings.company_phone}
+                                        <li>
+                                            <i class="fas fa-headset"></i>
+                                            Questions? <a href="tel:{settings.company_phone}">{settings.company_phone}</a>
+                                        </li>
+                                    {/if}
+                                </ul>
+                            </div>
                         </div>
                     </form>
                 </div>
 
-                <!-- Right: Sticky Order Summary -->
-                <div class="checkout-sidebar">
+                <!-- Order summary: sticky on desktop, opened from the summary bar on mobile -->
+                <div class="checkout-sidebar" class:co-sidebar--open={showSummaryMobile}>
                     <div class="sidebar-card">
-                        <!-- Vehicle -->
                         {#if vehicleCategory}
                             <div class="sidebar-vehicle">
-                                <img
-                                    src={vehicleCategory.image_url}
-                                    alt={vehicleCategory.title}
-                                />
+                                <img src={vehicleCategory.image_url} alt={vehicleCategory.title} />
                                 <div class="sidebar-vehicle-info">
                                     <h5>{vehicleCategory.title}</h5>
-                                    <span
-                                        >{vehicleCategory.passenger_capacity ??
-                                            '—'} pax · {vehicleCategory.luggage_capacity ??
-                                            '—'} bags</span
-                                    >
+                                    <span>{vehicleCategory.passenger_capacity ?? '—'} pax · {vehicleCategory.luggage_capacity ?? '—'} bags</span>
                                 </div>
                             </div>
                         {/if}
@@ -1326,242 +1066,72 @@
                             <h4 class="sidebar-title">Order Summary</h4>
 
                             {#if zoneError}
-                                <div
-                                    class="alert alert-danger p-3 mb-4 rounded-3 border-0"
-                                >
-                                    <i class="fas fa-exclamation-triangle me-2"
-                                    ></i>
+                                <div class="alert alert-danger p-3 mb-4 rounded-3 border-0">
+                                    <i class="fas fa-exclamation-triangle me-2"></i>
                                     {zoneError}
                                 </div>
                             {/if}
 
-                            <!-- Route -->
-                            <div class="sidebar-section-title mt-0">Route</div>
-                            <div class="sidebar-route">
-                                <div
-                                    class="sidebar-route-point"
-                                    style="align-items: flex-start;"
-                                >
-                                    <span
-                                        class="sidebar-route-dot sidebar-route-dot--from"
-                                        style="margin-top: 6px;"
-                                    ></span>
-                                    <div
-                                        style="display: flex; flex-direction: column;"
-                                    >
-                                        <span class="sidebar-route-text"
-                                            >{form.pickup_address ||
-                                                transfer?.pickup ||
-                                                '—'}</span
-                                        >
-                                        {#if fullPickupAddress && fullPickupAddress !== (form.pickup_address || transfer?.pickup)}
-                                            <small
-                                                class="route-full-address text-muted"
-                                                style="margin-top: 2px;"
-                                                >{fullPickupAddress}</small
-                                            >
-                                        {/if}
-                                    </div>
-                                </div>
-                                <div class="sidebar-route-line"></div>
-                                <div
-                                    class="sidebar-route-point"
-                                    style="align-items: flex-start;"
-                                >
-                                    <span
-                                        class="sidebar-route-dot sidebar-route-dot--to"
-                                        style="margin-top: 6px;"
-                                    ></span>
-                                    <div
-                                        style="display: flex; flex-direction: column;"
-                                    >
-                                        <span class="sidebar-route-text"
-                                            >{form.dropoff_address ||
-                                                transfer?.dropoff ||
-                                                '—'}</span
-                                        >
-                                        {#if fullDropoffAddress && fullDropoffAddress !== (form.dropoff_address || transfer?.dropoff)}
-                                            <small
-                                                class="route-full-address text-muted"
-                                                style="margin-top: 2px;"
-                                                >{fullDropoffAddress}</small
-                                            >
-                                        {/if}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="sidebar-divider"></div>
-
-                            <!-- Trip details -->
-                            <div class="sidebar-section-title">
-                                Trip Details
-                            </div>
                             <div class="sidebar-info-grid">
                                 <div class="sidebar-info-item">
                                     <i class="fas fa-calendar-alt"></i>
                                     <div>
-                                        <span class="sidebar-info-label"
-                                            >Date</span
-                                        >
-                                        <span class="sidebar-info-value"
-                                            >{form.date
-                                                ? formatDisplayDate(form.date)
-                                                : '—'}</span
-                                        >
+                                        <span class="sidebar-info-label">Date</span>
+                                        <span class="sidebar-info-value">{form.date ? formatDisplayDate(form.date) : '—'}</span>
                                     </div>
                                 </div>
                                 <div class="sidebar-info-item">
                                     <i class="fas fa-clock"></i>
                                     <div>
-                                        <span class="sidebar-info-label"
-                                            >Pickup Time</span
-                                        >
-                                        <span class="sidebar-info-value"
-                                            >{form.time
-                                                ? formatTime12(form.time)
-                                                : '—'}</span
-                                        >
+                                        <span class="sidebar-info-label">Pickup time</span>
+                                        <span class="sidebar-info-value">{form.time ? formatTime12(form.time) : '—'}</span>
                                     </div>
                                 </div>
+                                {#if isRoundTrip}
+                                    <div class="sidebar-info-item">
+                                        <i class="fas fa-undo-alt" style="color: #10b981;"></i>
+                                        <div>
+                                            <span class="sidebar-info-label">Return</span>
+                                            <span class="sidebar-info-value">
+                                                {form.return_date ? formatDisplayDate(form.return_date) : '—'}{form.return_time ? ` · ${formatTime12(form.return_time)}` : ''}
+                                            </span>
+                                        </div>
+                                    </div>
+                                {/if}
                                 <div class="sidebar-info-item">
                                     <i class="fas fa-users"></i>
                                     <div>
-                                        <span class="sidebar-info-label"
-                                            >Passengers</span
-                                        >
-                                        <span class="sidebar-info-value"
-                                            >{form.passengers}</span
-                                        >
+                                        <span class="sidebar-info-label">Passengers</span>
+                                        <span class="sidebar-info-value">{form.passengers}</span>
                                     </div>
                                 </div>
-                                <div class="sidebar-info-item">
-                                    <i class="fas fa-road"></i>
-                                    <div>
-                                        <span class="sidebar-info-label"
-                                            >Distance</span
-                                        >
-                                        <span class="sidebar-info-value">
-                                            {#if !isPricingLoaded}
-                                                <i
-                                                    class="fas fa-spinner fa-spin"
-                                                ></i>
-                                            {:else}
-                                                {exactDistanceStr ||
-                                                    (priceZoneInfo.distance_km
-                                                        ? priceZoneInfo.distance_km +
-                                                          ' km'
-                                                        : '0 km')}
-                                            {/if}
-                                        </span>
-                                    </div>
-                                </div>
-                                <div class="sidebar-info-item">
-                                    <i class="fas fa-hourglass-half"></i>
-                                    <div>
-                                        <span class="sidebar-info-label"
-                                            >Est. Duration</span
-                                        >
-                                        <span class="sidebar-info-value">
-                                            {#if !isPricingLoaded}
-                                                <i
-                                                    class="fas fa-spinner fa-spin"
-                                                ></i>
-                                            {:else}
-                                                {exactDurationStr || '0 min'}
-                                            {/if}
-                                        </span>
-                                    </div>
-                                </div>
-                                <div class="sidebar-info-item">
-                                    <i class="fas fa-car"></i>
-                                    <div>
-                                        <span class="sidebar-info-label"
-                                            >Transfer Type</span
-                                        >
-                                        <span class="sidebar-info-value"
-                                            >Private
-                                            {#if isRoundTrip}
-                                                <span class="sidebar-round-trip-tag">Round-Trip</span>
-                                            {/if}
-                                        </span>
-                                    </div>
-                                </div>
-                                {#if isRoundTrip && form.return_date}
-                                    <div class="sidebar-info-item">
-                                        <i
-                                            class="fas fa-undo-alt"
-                                            style="color: #10b981;"
-                                        ></i>
-                                        <div>
-                                            <span class="sidebar-info-label">Return Date</span>
-                                            <span class="sidebar-info-value">{formatDisplayDate(form.return_date)}</span>
-                                        </div>
-                                    </div>
-                                {/if}
-                                {#if isRoundTrip && form.return_time}
-                                    <div class="sidebar-info-item">
-                                        <i
-                                            class="fas fa-clock"
-                                            style="color: #10b981;"
-                                        ></i>
-                                        <div>
-                                            <span class="sidebar-info-label">Return Time</span>
-                                            <span class="sidebar-info-value">{formatTime12(form.return_time)}</span>
-                                        </div>
-                                    </div>
-                                {/if}
                             </div>
 
                             <div class="sidebar-divider"></div>
 
-                            <!-- Pricing breakdown -->
-                            <div class="sidebar-section-title">
-                                Price Breakdown
-                            </div>
+                            <div class="sidebar-section-title">Price</div>
                             <div class="mb-3"><CurrencyPicker /></div>
                             <div class="sidebar-row">
-                                <span
-                                    >Vehicle ({vehicleCategory?.title ??
-                                        'Transfer'})
-                                    {#if isRoundTrip}
-                                        <span class="sidebar-row-sub">× 2 legs</span>
-                                    {/if}
+                                <span>
+                                    {vehicleCategory?.title ?? 'Transfer'}
+                                    {#if isRoundTrip}<span class="sidebar-row-sub">× 2 legs</span>{/if}
                                 </span>
                                 {#if !isPricingLoaded}
-                                    <span class="price-calculating"
-                                        ><i class="fas fa-spinner fa-spin"></i> Calculating...</span
-                                    >
-                                {:else if isRoundTrip}
-                                    <span>{formatRupiah(basePrice * 2)}</span>
+                                    <span class="price-calculating"><i class="fas fa-spinner fa-spin"></i></span>
                                 {:else}
-                                    <span>{formatRupiah(basePrice)}</span>
+                                    <span>{formatRupiah(isRoundTrip ? basePrice * 2 : basePrice)}</span>
                                 {/if}
                             </div>
-                            {#if isRoundTrip && isPricingLoaded && basePrice > 0}
-                                <div class="sidebar-row sidebar-row--sub">
-                                    <span style="font-size: 12px; color: #64748b;">Outbound + Return ({formatRupiah(basePrice)} each)</span>
-                                    <span style="font-size: 12px; color: #64748b;"></span>
-                                </div>
-                            {/if}
                             {#each selectedExtras as id}
                                 {@const extra = EXTRAS.find((e) => e.id === id)}
                                 {#if extra && extra.price > 0}
                                     <div class="sidebar-row">
-                                        <span
-                                            >{extra.label}
-                                            {#if isRoundTrip}
-                                                <span class="sidebar-row-sub">× 2 legs</span>
-                                            {/if}
+                                        <span>
+                                            {extra.label}
+                                            {#if isRoundTrip}<span class="sidebar-row-sub">× 2 legs</span>{/if}
                                         </span>
                                         <span>+{formatRupiah(isRoundTrip ? extra.price * 2 : extra.price)}</span>
                                     </div>
-                                    {#if isRoundTrip}
-                                        <div class="sidebar-row sidebar-row--sub" style="margin-top: -6px; margin-bottom: 8px;">
-                                            <span style="font-size: 12px; color: #64748b;">Outbound + Return ({formatRupiah(extra.price)} each)</span>
-                                            <span style="font-size: 12px; color: #64748b;"></span>
-                                        </div>
-                                    {/if}
                                 {/if}
                             {/each}
 
@@ -1569,10 +1139,7 @@
                             <div class="sidebar-total">
                                 <span>Total</span>
                                 {#if !isPricingLoaded}
-                                    <span class="price-calculating"
-                                        ><i class="fas fa-spinner fa-spin"
-                                        ></i></span
-                                    >
+                                    <span class="price-calculating"><i class="fas fa-spinner fa-spin"></i></span>
                                 {:else}
                                     <span>{formatRupiah(totalPrice)}</span>
                                 {/if}
@@ -1581,17 +1148,32 @@
                             <div class="mt-3">
                                 <CurrencyNotice amount={totalPrice} />
                             </div>
-
-                            <div class="sidebar-note">
-                                <i class="fas fa-shield-alt"></i>
-                                Secure booking. No hidden fees.
-                            </div>
                         </div>
                     </div>
                 </div>
             </div>
         </div>
     </section>
+
+    <!-- Mobile: pay button always in reach -->
+    <div class="co-mobile-pay">
+        <div class="co-mobile-pay__info">
+            <small>Total</small>
+            <strong>{isPricingLoaded ? formatRupiah(totalPrice) : '…'}</strong>
+        </div>
+        <button
+            type="button"
+            class="btn-submit"
+            disabled={form.processing || isValidatingEmail || !canPay}
+            onclick={(e) => handleSubmit(e)}
+        >
+            {#if form.processing || isValidatingEmail}
+                <i class="fas fa-spinner fa-spin"></i>
+            {:else}
+                <i class="fas fa-lock"></i> Pay
+            {/if}
+        </button>
+    </div>
 
     <Footer />
 </div>
@@ -2650,5 +2232,77 @@
         font-size: 11px;
         color: #94a3b8;
         margin-left: 4px;
+    }
+
+    /* ── One-page checkout layout ── */
+    .co-head { background: #f4f7f9; padding: 28px 0 0; }
+    .co-head__title { font-size: 26px; font-weight: 800; color: #1e293b; margin: 8px 0 0; }
+    .co-progress { display: flex; flex-wrap: wrap; gap: 6px 18px; list-style: none; padding: 0; margin: 0; font-size: 13px; color: #94a3b8; }
+    .co-progress li { display: inline-flex; align-items: center; gap: 6px; }
+    .co-progress li + li::before { content: '›'; margin-right: 12px; color: #cbd5e1; }
+    .co-progress__done { color: #10b981; font-weight: 600; }
+    .co-progress__current { color: #1e293b; font-weight: 700; }
+    .co-section { padding: 24px 0 80px; background: #f4f7f9; }
+    .checkout-main form { display: grid; gap: 20px; }
+    .checkout-main .step-card { margin: 0; }
+    .co-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .co-link-btn { background: none; border: 0; padding: 0; color: var(--travhub-base); font-weight: 700; font-size: 13px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+    .co-link-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+    .co-trip { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; margin-bottom: 20px; }
+    .co-trip__route { flex: 1 1 280px; min-width: 0; }
+    .co-trip__meta { display: flex; flex-wrap: wrap; gap: 8px; }
+    .co-trip__meta span { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: #f4f7f9; border: 1px solid #eaeef2; font-size: 13px; font-weight: 600; color: #475569; white-space: nowrap; }
+    .co-trip__meta i { color: var(--travhub-base); }
+    .co-trip__times { margin-bottom: 0; }
+    .co-field-error { color: #dc2626; font-size: 12px; margin-top: 4px; font-weight: 500; }
+    .co-hint { display: block; margin-top: 6px; font-size: 12px; color: #64748b; }
+    .co-optional { font-size: 12px; font-weight: 500; color: #94a3b8; margin-left: 6px; }
+    .co-phone { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 8px; }
+    .co-phone__code { padding-right: 8px; }
+    .co-add-notes { margin-top: 14px; }
+    .co-pay__total { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
+    .co-pay__total span { color: #475569; font-weight: 600; }
+    .co-pay__total strong { font-size: 26px; font-weight: 800; color: #1e293b; }
+    .co-pay__btn { width: 100%; }
+    .co-pay__legal { margin: 12px 0 0; font-size: 13px; color: #64748b; text-align: center; }
+    .co-pay__legal a { color: var(--travhub-base); text-underline-offset: 3px; }
+    .co-trust { list-style: none; padding: 16px 0 0; margin: 16px 0 0; border-top: 1px dashed #e2e8f0; display: grid; gap: 8px; font-size: 13px; color: #475569; }
+    .co-trust li { display: flex; gap: 10px; align-items: baseline; }
+    .co-trust i { color: #10b981; width: 14px; text-align: center; }
+    .co-trust a { color: inherit; font-weight: 600; }
+    .co-mobile-summary, .co-mobile-pay { display: none; }
+    .checkout-sidebar { position: sticky; top: 100px; }
+
+    @media (max-width: 1024px) {
+        .co-mobile-summary {
+            display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px;
+            margin-bottom: 16px; padding: 14px 16px; border-radius: 14px;
+            background: #fff; border: 1px solid #eaeef2; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
+            text-align: left; cursor: pointer;
+        }
+        .co-mobile-summary span:first-child { display: grid; min-width: 0; }
+        .co-mobile-summary strong { color: #1e293b; }
+        .co-mobile-summary small { color: #64748b; font-size: 12px; }
+        .co-mobile-summary__total { display: inline-flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 800; color: #1e293b; white-space: nowrap; }
+        .co-mobile-summary__total i.fa-chevron-up, .co-mobile-summary__total i.fa-chevron-down { font-size: 12px; color: #64748b; }
+        .checkout-sidebar { position: static; display: none; order: -1; }
+        .checkout-sidebar.co-sidebar--open { display: block; }
+        .page-wrapper { padding-bottom: 80px; }
+        .co-mobile-pay {
+            display: flex; align-items: center; gap: 12px;
+            position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+            padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+            background: #fff; border-top: 1px solid #eaeef2;
+            box-shadow: 0 -10px 30px -18px rgba(15, 23, 42, 0.35);
+        }
+        .co-mobile-pay__info { flex: 1; display: grid; }
+        .co-mobile-pay__info small { font-size: 12px; color: #64748b; }
+        .co-mobile-pay__info strong { font-size: 20px; font-weight: 800; color: #1e293b; white-space: nowrap; }
+        .co-mobile-pay .btn-submit { width: auto; padding: 0 24px; min-height: 48px; }
+    }
+    @media (max-width: 576px) {
+        .co-head { padding-top: 18px; }
+        .co-head__title { font-size: 22px; }
+        .co-section { padding-top: 16px; }
     }
 </style>

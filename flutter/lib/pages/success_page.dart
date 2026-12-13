@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../models/booking.dart';
+import '../services/api_exception.dart';
+import '../services/customer_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import 'payment_webview_page.dart';
@@ -11,15 +13,18 @@ import 'payment_webview_page.dart';
 const _supportWhatsAppNumber = '6281138105600';
 
 class SuccessPage extends StatefulWidget {
-  const SuccessPage({required this.booking, super.key});
+  const SuccessPage({required this.booking, required this.email, super.key});
 
   final Booking booking;
+  final String email;
 
   @override
   State<SuccessPage> createState() => _SuccessPageState();
 }
 
 class _SuccessPageState extends State<SuccessPage> {
+  late Booking _booking = widget.booking;
+
   Future<void> _contactSupport() async {
     final message = Uri.encodeComponent(
       'Hi SIWRIDE, I need help with my booking ${widget.booking.bookingCode}.',
@@ -31,132 +36,140 @@ class _SuccessPageState extends State<SuccessPage> {
   }
 
   Future<void> _payNow(String paymentUrl) async {
-    final success = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
         builder: (_) => PaymentWebViewPage(paymentUrl: paymentUrl),
       ),
     );
-    if (success == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Payment received — thank you!')),
+    if (!mounted) return;
+    try {
+      final updated = await CustomerApiService().trackBooking(
+        bookingCode: _booking.bookingCode,
+        email: widget.email,
       );
+      if (mounted) setState(() => _booking = updated);
+    } on ApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final booking = widget.booking;
-    final paymentUrl = booking.paymentUrl;
-
+    final booking = _booking;
+    final paymentUrl = booking.canPay ? booking.paymentUrl : null;
+    final paid = booking.paymentStatus == 'paid';
     return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
+      backgroundColor: AppColors.surface,
+      appBar: AppBar(title: const Text('Booking details')),
+      bottomNavigationBar: paymentUrl == null
+          ? null
+          : BookingAction(
+              buttonKey: const Key('payNowButton'),
+              label: 'Continue to payment',
+              onPressed: () => _payNow(paymentUrl),
+              hint: 'Keep your booking reference for trip updates.',
+            ),
+      body: BookingBody(
+        children: [
+          Column(
+            spacing: 16,
             children: [
-              const Spacer(),
               Container(
-                width: 92,
-                height: 92,
+                padding: const EdgeInsets.all(20),
                 decoration: const BoxDecoration(
                   color: AppColors.successBg,
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.check_rounded,
-                  size: 52,
+                  size: 40,
                   color: AppColors.success,
                 ),
               ),
-              const SizedBox(height: 24),
               Text(
-                'Booking received!',
+                paid ? 'Payment received!' : 'Booking received!',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineMedium,
               ),
-              const SizedBox(height: 10),
               Text(
-                paymentUrl != null
-                    ? 'Your ride request is ready. Continue below to pay securely and confirm your driver.'
-                    : 'Your ride request is ready. We could not create a payment link right away — we will email one shortly.',
+                paid
+                    ? 'Your payment is recorded. Keep your reference for trip updates.'
+                    : paymentUrl != null
+                    ? 'Your booking has been created. Complete payment to continue.'
+                    : 'Your booking has been created. Contact our team if you need help completing payment.',
                 textAlign: TextAlign.center,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodyLarge?.copyWith(color: AppColors.muted),
-              ),
-              const SizedBox(height: 28),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Column(
-                  children: [
-                    const Text(
-                      'BOOKING CODE',
-                      style: TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 1.4,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    SelectableText(
-                      booking.bookingCode,
-                      style: const TextStyle(
-                        color: AppColors.ink,
-                        fontSize: 25,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.8,
-                      ),
-                    ),
-                    const Divider(height: 30),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          '${booking.date}, ${booking.time}',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        Text(
-                          formatRupiah(booking.price),
-                          style: const TextStyle(
-                            color: AppColors.primary,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              if (paymentUrl != null) ...[
-                ElevatedButton.icon(
-                  key: const Key('payNowButton'),
-                  onPressed: () => _payNow(paymentUrl),
-                  icon: const Icon(Icons.payment_outlined),
-                  label: const Text('Continue to payment'),
-                ),
-                const SizedBox(height: 10),
-              ],
-              OutlinedButton(
-                onPressed: () =>
-                    Navigator.of(context).popUntil((route) => route.isFirst),
-                child: const Text('Back to home'),
-              ),
-              const SizedBox(height: 10),
-              TextButton.icon(
-                onPressed: _contactSupport,
-                icon: const Icon(Icons.support_agent_outlined),
-                label: const Text('Contact support'),
+                style: Theme.of(context).textTheme.bodyLarge,
               ),
             ],
           ),
-        ),
+          BookingSection(
+            title: 'Your booking reference',
+            subtitle: 'Save this code to track your booking.',
+            icon: Icons.confirmation_number_outlined,
+            children: [
+              SelectableText(
+                booking.bookingCode,
+                style: const TextStyle(
+                  color: AppColors.ink,
+                  fontSize: 25,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1,
+                ),
+              ),
+              const Divider(),
+              BookingPriceRow(
+                label: 'Booking total',
+                amount: booking.price,
+                emphasized: true,
+              ),
+              Text(
+                'Payment: ${booking.paymentStatus}',
+                style: Theme.of(context).textTheme.bodyMedium,
+              ),
+            ],
+          ),
+          BookingSection(
+            title: 'Your journey',
+            icon: Icons.route_outlined,
+            children: [
+              Text(
+                booking.pickupAddress,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const Align(
+                alignment: Alignment.centerLeft,
+                child: Icon(
+                  Icons.south_rounded,
+                  size: 18,
+                  color: AppColors.muted,
+                ),
+              ),
+              Text(
+                booking.dropoffAddress,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const Divider(),
+              Text('${booking.date} · ${booking.time}'),
+              Text(
+                '${booking.passengers} guests${booking.vehicleTitle == null ? '' : ' · ${booking.vehicleTitle}'}',
+              ),
+            ],
+          ),
+          OutlinedButton(
+            onPressed: () =>
+                Navigator.of(context).popUntil((route) => route.isFirst),
+            child: const Text('Back to home'),
+          ),
+          TextButton.icon(
+            onPressed: _contactSupport,
+            icon: const Icon(Icons.support_agent_outlined),
+            label: const Text('Contact support'),
+          ),
+        ],
       ),
     );
   }

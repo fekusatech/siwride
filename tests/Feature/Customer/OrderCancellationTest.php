@@ -2,14 +2,9 @@
 
 use App\Models\Order;
 use App\Services\OrderCancellationService;
-use Database\Seeders\VehicleCategorySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
-
-beforeEach(function () {
-    $this->seed(VehicleCategorySeeder::class);
-});
 
 // ──────────────────────────────────────────────────────────────────────────────
 // OrderCancellationService Tests
@@ -221,6 +216,9 @@ test('can cancel pending unpaid order', function () {
         'payment_status' => 'pending',
     ]);
 
+    test()->post(route('booking.access.store', ['kind' => 'order', 'bookingCode' => $order->booking_code]), [
+        'email' => $order->customer_email,
+    ])->assertRedirect();
     test()->post(route('booking.cancel', $order->booking_code))
         ->assertOk()
         ->assertJsonPath('message', 'Order has been cancelled successfully.');
@@ -235,6 +233,9 @@ test('cannot cancel already cancelled order', function () {
         'payment_status' => 'pending',
     ]);
 
+    test()->post(route('booking.access.store', ['kind' => 'order', 'bookingCode' => $order->booking_code]), [
+        'email' => $order->customer_email,
+    ])->assertRedirect();
     test()->post(route('booking.cancel', $order->booking_code))
         ->assertStatus(422)
         ->assertJsonPath('message', 'This order cannot be cancelled. It may have already been paid or cancelled.');
@@ -246,6 +247,9 @@ test('cannot cancel already paid order', function () {
         'payment_status' => 'paid',
     ]);
 
+    test()->post(route('booking.access.store', ['kind' => 'order', 'bookingCode' => $order->booking_code]), [
+        'email' => $order->customer_email,
+    ])->assertRedirect();
     test()->post(route('booking.cancel', $order->booking_code))
         ->assertStatus(422)
         ->assertJsonPath('message', 'This order cannot be cancelled. It may have already been paid or cancelled.');
@@ -257,6 +261,9 @@ test('cancel order endpoint returns updated order data', function () {
         'payment_status' => 'pending',
     ]);
 
+    test()->post(route('booking.access.store', ['kind' => 'order', 'bookingCode' => $order->booking_code]), [
+        'email' => $order->customer_email,
+    ])->assertRedirect();
     test()->post(route('booking.cancel', $order->booking_code))
         ->assertOk()
         ->assertJsonPath('order.status', 'cancelled')

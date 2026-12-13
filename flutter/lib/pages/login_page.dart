@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/api_exception.dart';
 import '../services/auth_controller.dart';
 import 'register_page.dart';
-import 'web_service_page.dart';
+import 'password_reset_page.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({required this.auth, super.key});
@@ -42,9 +42,8 @@ class _LoginPageState extends State<LoginPage> {
       }
     } on ApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } catch (_) {
       if (mounted) {
@@ -110,8 +109,14 @@ class _LoginPageState extends State<LoginPage> {
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  onPressed: () =>
-                      WebServicePage.open(context, 'Forgot password'),
+                  onPressed: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => PasswordResetPage(
+                        initialEmail: _emailController.text.trim(),
+                      ),
+                    ),
+                  ),
                   child: const Text('Forgot password?'),
                 ),
               ),

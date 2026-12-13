@@ -127,6 +127,16 @@ class OrderCancellationService
         ]);
         DriverReferralAttribution::void($order);
 
+        // Round trips are paid with one invoice, so the other leg goes too while it is still cancellable.
+        $linkedOrder = $order->linked_order_id ? Order::find($order->linked_order_id) : null;
+        if ($linkedOrder && $this->canBeCancelled($linkedOrder)) {
+            $linkedOrder->update([
+                'status' => 'cancelled',
+                'is_cancelled' => true,
+            ]);
+            DriverReferralAttribution::void($linkedOrder);
+        }
+
         return true;
     }
 

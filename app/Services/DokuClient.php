@@ -14,10 +14,21 @@ class DokuClient
 
     /**
      * @param  array<string, mixed>  $payload
+     * @param  array{enabled: mixed, environment: mixed, client_id: mixed, secret_key: mixed}|null  $configuration
      */
-    public function post(string $path, array $payload): Response
+    public function post(string $path, array $payload, #[\SensitiveParameter] ?array $configuration = null): Response
     {
-        $configuration = $this->configuration->active();
+        return $this->send('POST', $path, json_encode($payload, JSON_THROW_ON_ERROR), $configuration ?? $this->configuration->active());
+    }
+
+    /** @param array{environment: string, client_id: string, secret_key: string} $configuration */
+    public function checkStatus(string $invoice, #[\SensitiveParameter] array $configuration): Response
+    {
+        return $this->send('GET', '/orders/v1/status/'.$invoice, null, [...$configuration, 'enabled' => true]);
+    }
+
+    private function send(string $method, string $path, ?string $body, #[\SensitiveParameter] array $configuration): Response
+    {
 
         if ($configuration['enabled'] !== true) {
             throw new LogicException('DOKU module is disabled.');
@@ -47,11 +58,10 @@ class DokuClient
             throw new LogicException('DOKU timeouts must be positive integers.');
         }
 
-        $body = json_encode($payload, JSON_THROW_ON_ERROR);
         $requestId = (string) Str::uuid();
         $timestamp = now()->utc()->format('Y-m-d\TH:i:s\Z');
 
-        return Http::acceptJson()
+        $request = Http::acceptJson()
             ->withHeaders([
                 'Client-Id' => $clientId,
                 'Request-Id' => $requestId,
@@ -60,9 +70,12 @@ class DokuClient
             ])
             ->timeout($timeout)
             ->connectTimeout($connectTimeout)
-            ->withoutRedirecting()
-            ->withBody($body, 'application/json')
-            ->post($baseUrl.$path)
-            ->throw();
+            ->withoutRedirecting();
+
+        if ($body !== null) {
+            $request->withBody($body, 'application/json');
+        }
+
+        return $request->send($method, $baseUrl.$path)->throw();
     }
 }

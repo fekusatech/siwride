@@ -174,7 +174,7 @@
                                     <i class="fas fa-credit-card me-2"></i>Pay Now
                                 </a>
                                 <p class="text-muted small mt-3 mb-0">
-                                    You will be redirected to Xendit to complete payment.
+                                    You will be redirected to secure checkout to complete payment.
                                 </p>
                             </div>
                         </div>

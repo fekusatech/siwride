@@ -25,8 +25,10 @@ class CustomerOrderPaymentService
         if ($linkedOrder && $linkedOrder->display_quote === null) {
             $linkedOrder->forceFill(['display_quote' => $quote])->save();
         }
+        $appReturn = request()->routeIs('api.customer.services.transfer.store', 'api.customer.services.transfer.retry')
+            ? route('api.customer.services.payment-return') : null;
         if (app(DokuCheckout::class)->enabled($order)) {
-            return app(DokuCheckout::class)->create($order, (string) $amount, route('booking.show', $order->booking_code));
+            return app(DokuCheckout::class)->create($order, (string) $amount, $appReturn ?? route('booking.show', $order->booking_code));
         }
 
         $xenditKey = Setting::getValue('xendit_secret_key') ?: config('services.xendit.secret_key');
@@ -43,8 +45,8 @@ class CustomerOrderPaymentService
             'amount' => $amount,
             'payer_email' => $order->customer_email,
             'description' => 'Payment for Booking '.$order->booking_code,
-            'success_redirect_url' => route('booking.show', $order->booking_code).'?payment=success',
-            'failure_redirect_url' => route('booking.show', $order->booking_code).'?payment=failed',
+            'success_redirect_url' => $appReturn ?? route('booking.show', $order->booking_code).'?payment=success',
+            'failure_redirect_url' => $appReturn ?? route('booking.show', $order->booking_code).'?payment=failed',
         ]));
         $paymentUrl = $invoice->getInvoiceUrl();
 

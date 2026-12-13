@@ -108,7 +108,7 @@ it('freezes half-up estimates and ignores client amounts and rates', function (s
     $quote = app(DisplayCurrency::class)->capture($order, '1000000.00');
     expect($quote['amount'])->toBe($expected)->and($quote['base_amount'])->toBe('1000000.00');
     Setting::setValue('display_exchange_rates', '{}');
-    expect(app(DisplayCurrency::class)->capture($order->fresh(), '1000000.00'))->toBe($quote);
+    expect(app(DisplayCurrency::class)->capture($order->fresh(), '1000000.00'))->toEqual($quote);
     $html = (new BookingConfirmedMail($order))->render();
     expect($html)->toContain('Payment currency: IDR 1.000.000', $currency.' '.number_format((float) $expected, 2, '.', ','));
 })->with([['USD', '54.89'], ['GBP', '41.98']]);

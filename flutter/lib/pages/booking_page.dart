@@ -1,19 +1,22 @@
 import 'package:flutter/material.dart';
 
+import '../services/auth_controller.dart';
+
 import '../models/booking.dart';
 import '../models/location_suggestion.dart';
 import '../models/vehicle_category.dart';
 import '../services/customer_api_service.dart';
-import 'web_service_page.dart';
+import 'service_booking_page.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
 import '../widgets/location_field.dart';
 import 'vehicle_page.dart';
 
 class BookingPage extends StatefulWidget {
-  const BookingPage({super.key, this.initialService = 'Airport transfer'});
+  const BookingPage({super.key, this.initialService, this.auth});
 
-  final String initialService;
+  final String? initialService;
+  final AuthController? auth;
 
   @override
   State<BookingPage> createState() => _BookingPageState();
@@ -26,7 +29,7 @@ class _BookingPageState extends State<BookingPage> {
     text: 'Ngurah Rai International Airport (DPS)',
   );
   final _dropoffController = TextEditingController();
-  late String _service;
+  late final String? _service;
   bool _isRoundTrip = false;
   int _passengers = 2;
   bool _isLoading = false;
@@ -60,302 +63,183 @@ class _BookingPageState extends State<BookingPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (_service == null) return _chooseService();
     return Scaffold(
-      appBar: AppBar(title: const Text('Book your ride'), centerTitle: false),
+      appBar: AppBar(title: const Text('Airport transfer')),
       backgroundColor: Colors.white,
-      body: SafeArea(
-        top: false,
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-            children: [
-              const StepHeader(current: 1, title: 'Plan your journey'),
-              const SizedBox(height: 24),
-              Text(
-                'Service',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.2,
+      bottomNavigationBar: BookingAction(
+        buttonKey: const Key('findRideButton'),
+        label: 'See vehicles & prices',
+        onPressed: _continue,
+        busy: _isLoading,
+      ),
+      body: Form(
+        key: _formKey,
+        child: BookingBody(
+          children: [
+            const StepHeader(current: 1, title: 'Where are you going?'),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 16,
+              children: [
+                LocationField(
+                  api: _api,
+                  controller: _pickupController,
+                  label: 'Pick-up location',
+                  icon: Icons.trip_origin_rounded,
+                  initialSelection: _pickup,
+                  onSelected: (suggestion) => _pickup = suggestion,
+                  validator: (_) =>
+                      _pickup == null ? 'Choose a pick-up from the list' : null,
                 ),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: _service,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.local_taxi_outlined),
+                LocationField(
+                  api: _api,
+                  controller: _dropoffController,
+                  label: 'Drop-off location',
+                  icon: Icons.location_on_outlined,
+                  onSelected: (suggestion) => _dropoff = suggestion,
+                  validator: (_) => _dropoff == null
+                      ? 'Choose a drop-off from the list'
+                      : null,
                 ),
-                items:
-                    const [
-                          'Airport transfer',
-                          'Ride sharing',
-                          'Hourly service',
-                          'Tours & activities',
-                        ]
-                        .map(
-                          (value) => DropdownMenuItem(
-                            value: value,
-                            child: Text(value),
-                          ),
-                        )
-                        .toList(),
-                onChanged: (value) {
-                  if (value == null || WebServicePage.open(context, value)) {
-                    return;
-                  }
-                  setState(() => _service = value);
-                },
-              ),
-              const SizedBox(height: 22),
-              SegmentedButton<bool>(
-                style: ButtonStyle(
-                  backgroundColor: WidgetStateProperty.resolveWith((states) {
-                    if (states.contains(WidgetState.selected)) {
-                      return AppColors.ink;
-                    }
-                    return Colors.white;
-                  }),
-                  foregroundColor: WidgetStateProperty.resolveWith((states) {
-                    if (states.contains(WidgetState.selected)) {
-                      return Colors.white;
-                    }
-                    return AppColors.ink;
-                  }),
-                  side: WidgetStateProperty.all(
-                    const BorderSide(color: AppColors.border),
+                BookingFieldPair(
+                  first: BookingPicker(
+                    label: 'Date',
+                    icon: Icons.calendar_today_outlined,
+                    value: _date == null ? null : formatDisplayDate(_date!),
+                    onTap: _isLoading ? null : _pickDate,
+                    validator: (_) =>
+                        _date == null ? 'Choose your departure date.' : null,
                   ),
-                  shape: WidgetStateProperty.all(
-                    RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+                  second: BookingPicker(
+                    label: 'Time',
+                    icon: Icons.schedule_outlined,
+                    value: _time == null ? null : formatTimeOfDay(_time!),
+                    onTap: _isLoading ? null : _pickTime,
+                    validator: (_) =>
+                        _time == null ? 'Choose your departure time.' : null,
                   ),
                 ),
-                segments: const [
-                  ButtonSegment(
-                    value: false,
-                    label: Text(
-                      'One way',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    icon: Icon(Icons.arrow_forward_rounded, size: 16),
-                  ),
-                  ButtonSegment(
-                    value: true,
-                    label: Text(
-                      'Round trip',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    icon: Icon(Icons.sync_alt_rounded, size: 16),
-                  ),
-                ],
-                selected: {_isRoundTrip},
-                showSelectedIcon: false,
-                onSelectionChanged: (selection) =>
-                    setState(() => _isRoundTrip = selection.first),
-              ),
-              const SizedBox(height: 22),
-              LocationField(
-                api: _api,
-                controller: _pickupController,
-                label: 'Pick-up location',
-                icon: Icons.trip_origin_rounded,
-                initialSelection: _pickup,
-                onSelected: (suggestion) => _pickup = suggestion,
-                validator: (_) =>
-                    _pickup == null ? 'Choose a pick-up from the list' : null,
-              ),
-              const SizedBox(height: 14),
-              LocationField(
-                api: _api,
-                controller: _dropoffController,
-                label: 'Drop-off location',
-                icon: Icons.location_on_outlined,
-                onSelected: (suggestion) => _dropoff = suggestion,
-                validator: (_) =>
-                    _dropoff == null ? 'Choose a drop-off from the list' : null,
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _PickerField(
-                      label: 'Date',
+                const Text(
+                  'Pick-up must be at least 30 minutes from now.',
+                  style: TextStyle(color: AppColors.muted, fontSize: 12),
+                ),
+                BookingQuantity(
+                  value: _passengers,
+                  enabled: !_isLoading,
+                  onChanged: (value) => setState(() => _passengers = value),
+                ),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Add a return trip'),
+                  value: _isRoundTrip,
+                  onChanged: _isLoading
+                      ? null
+                      : (value) => setState(() => _isRoundTrip = value),
+                ),
+                if (_isRoundTrip)
+                  BookingFieldPair(
+                    first: BookingPicker(
+                      label: 'Return date',
                       icon: Icons.calendar_today_outlined,
-                      value: _date == null ? null : formatDisplayDate(_date!),
-                      onTap: () => _pickDate(),
+                      value: _returnDate == null
+                          ? null
+                          : formatDisplayDate(_returnDate!),
+                      onTap: _isLoading ? null : _pickReturnDate,
+                      validator: (_) => _returnDate == null
+                          ? 'Choose your return date.'
+                          : null,
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _PickerField(
-                      label: 'Time',
+                    second: BookingPicker(
+                      label: 'Return time',
                       icon: Icons.schedule_outlined,
-                      value: _time == null ? null : formatTimeOfDay(_time!),
-                      onTap: () => _pickTime(),
+                      value: _returnTime == null
+                          ? null
+                          : formatTimeOfDay(_returnTime!),
+                      onTap: _isLoading ? null : _pickReturnTime,
+                      validator: (_) => _returnTime == null
+                          ? 'Choose your return time.'
+                          : null,
                     ),
                   ),
-                ],
-              ),
-              if (_isRoundTrip) ...[
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _PickerField(
-                        label: 'Return date',
-                        icon: Icons.calendar_today_outlined,
-                        value: _returnDate == null
-                            ? null
-                            : formatDisplayDate(_returnDate!),
-                        onTap: () => _pickReturnDate(),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: _PickerField(
-                        label: 'Return time',
-                        icon: Icons.schedule_outlined,
-                        value: _returnTime == null
-                            ? null
-                            : formatTimeOfDay(_returnTime!),
-                        onTap: () => _pickReturnTime(),
-                      ),
-                    ),
-                  ],
-                ),
               ],
-              const SizedBox(height: 22),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.surface,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: const Icon(
-                        Icons.people_outline,
-                        color: AppColors.ink,
-                        size: 18,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Passengers',
-                            style: Theme.of(
-                              context,
-                            ).textTheme.titleMedium?.copyWith(fontSize: 14),
-                          ),
-                          Text(
-                            'Max 10 guests',
-                            style: Theme.of(
-                              context,
-                            ).textTheme.bodyMedium?.copyWith(fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    ),
-                    _CounterBtn(
-                      icon: Icons.remove_rounded,
-                      semanticLabel: 'Decrease passengers',
-                      onPressed: _passengers > 1
-                          ? () => setState(() => _passengers--)
-                          : null,
-                    ),
-                    SizedBox(
-                      width: 36,
-                      child: Semantics(
-                        liveRegion: true,
-                        label: '$_passengers passengers',
-                        excludeSemantics: true,
-                        child: Text(
-                          '$_passengers',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ),
-                    ),
-                    _CounterBtn(
-                      icon: Icons.add_rounded,
-                      semanticLabel: 'Increase passengers',
-                      onPressed: _passengers < 10
-                          ? () => setState(() => _passengers++)
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 28),
-              ElevatedButton(
-                key: const Key('findRideButton'),
-                onPressed: _isLoading ? null : _continue,
-                child: _isLoading
-                    ? const SizedBox.square(
-                        dimension: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Text('Find available rides'),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(4),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: AppColors.borderLight),
-                    ),
-                    child: const Icon(
-                      Icons.lock_outline_rounded,
-                      size: 12,
-                      color: AppColors.muted,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'Clear pricing · No hidden fees',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12),
-                  ),
-                ],
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
   }
+
+  Widget _chooseService() => Scaffold(
+    appBar: AppBar(title: const Text('Book a service')),
+    backgroundColor: Colors.white,
+    body: BookingBody(
+      children: [
+        Text(
+          'What do you need?',
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+        Column(
+          children: [
+            for (final (service, description, icon) in const [
+              (
+                'Airport transfer',
+                'Private ride to or from the airport',
+                Icons.flight_land_rounded,
+              ),
+              (
+                'Ride sharing',
+                'Shared shuttle · pay per seat',
+                Icons.airport_shuttle_outlined,
+              ),
+              (
+                'Hourly service',
+                'A car and driver by the hour',
+                Icons.schedule_outlined,
+              ),
+              (
+                'Tours & activities',
+                'Day trips around Bali',
+                Icons.explore_outlined,
+              ),
+              ('Activities', 'Book an experience', Icons.surfing_outlined),
+              (
+                'Driver services',
+                'Book a professional driver',
+                Icons.person_pin_circle_outlined,
+              ),
+            ]) ...[
+              ListTile(
+                contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                leading: Icon(icon, color: AppColors.primary),
+                title: Text(
+                  service,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                subtitle: Text(description),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () {
+                  if (service == 'Airport transfer') {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => BookingPage(
+                          initialService: service,
+                          auth: widget.auth,
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+                  ServiceBookingPage.open(context, service, auth: widget.auth);
+                },
+              ),
+              const Divider(),
+            ],
+          ],
+        ),
+      ],
+    ),
+  );
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
@@ -366,7 +250,13 @@ class _BookingPageState extends State<BookingPage> {
       lastDate: now.add(const Duration(days: 365)),
     );
     if (picked != null) {
-      setState(() => _date = picked);
+      setState(() {
+        _date = picked;
+        if (_returnDate != null && _returnDate!.isBefore(picked)) {
+          _returnDate = null;
+          _returnTime = null;
+        }
+      });
     }
   }
 
@@ -403,50 +293,69 @@ class _BookingPageState extends State<BookingPage> {
     }
   }
 
-  bool _isInThePast(DateTime date, TimeOfDay time) {
-    final candidate = DateTime(
-      date.year,
-      date.month,
-      date.day,
-      time.hour,
-      time.minute,
-    );
-    return candidate.isBefore(DateTime.now());
+  DateTime _dateTime(DateTime date, TimeOfDay time) {
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  }
+
+  bool _isPickupTooSoon(DateTime date, TimeOfDay time) {
+    final now = DateTime.now();
+    final leadTime = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      now.minute,
+    ).add(const Duration(minutes: 30));
+    final remainder = leadTime.minute % 5;
+    final earliest = leadTime.add(Duration(minutes: (5 - remainder) % 5));
+    return _dateTime(date, time).isBefore(earliest);
   }
 
   Future<void> _continue() async {
-    final formValid = _formKey.currentState!.validate();
-    if (!formValid || _date == null || _time == null) {
-      if (_date == null || _time == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please choose a date and time.')),
-        );
-      }
+    if (!validateBookingForm(_formKey) || _date == null || _time == null) {
       return;
     }
-    if (_isRoundTrip && (_returnDate == null || _returnTime == null)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please choose a return date and time.')),
-      );
-      return;
-    }
-    if (_isInThePast(_date!, _time!)) {
+    if (_isRoundTrip && (_returnDate == null || _returnTime == null)) return;
+    if (_isPickupTooSoon(_date!, _time!)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Please choose a pick-up time that has not passed yet.',
+            'Please choose a pick-up time at least 30 minutes from now.',
           ),
         ),
       );
       return;
     }
-    if (_isRoundTrip && _isInThePast(_returnDate!, _returnTime!)) {
+    if (_isRoundTrip &&
+        _dateTime(_returnDate!, _returnTime!).isBefore(DateTime.now())) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Please choose a return time that has not passed yet.'),
         ),
       );
       return;
+    }
+
+    if (_isRoundTrip) {
+      final departure = _dateTime(_date!, _time!);
+      final returnAt = _dateTime(_returnDate!, _returnTime!);
+      final sameDay = DateUtils.isSameDay(_date, _returnDate);
+      final minimum = departure.add(const Duration(hours: 3));
+      final endOfDay = DateTime(
+        departure.year,
+        departure.month,
+        departure.day,
+        23,
+        59,
+      );
+      final earliest = minimum.isAfter(endOfDay) ? endOfDay : minimum;
+      if (returnAt.isBefore(departure) ||
+          (sameDay && returnAt.isBefore(earliest))) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Choose a later return time.')),
+        );
+        return;
+      }
     }
 
     final pickup = _pickup!;
@@ -490,8 +399,9 @@ class _BookingPageState extends State<BookingPage> {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => VehiclePage(
+            auth: widget.auth,
             draft: BookingDraft(
-              service: _service,
+              service: _service ?? 'Airport transfer',
               pickupAddress: pickup.displayText,
               pickupLatitude: pickup.latitude,
               pickupLongitude: pickup.longitude,
@@ -522,92 +432,5 @@ class _BookingPageState extends State<BookingPage> {
         setState(() => _isLoading = false);
       }
     }
-  }
-}
-
-class _CounterBtn extends StatelessWidget {
-  const _CounterBtn({
-    required this.icon,
-    required this.onPressed,
-    required this.semanticLabel,
-  });
-
-  final IconData icon;
-  final VoidCallback? onPressed;
-  final String semanticLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      enabled: onPressed != null,
-      label: semanticLabel,
-      child: Material(
-        color: onPressed == null ? AppColors.surface : Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            width: 48,
-            height: 48,
-            alignment: Alignment.center,
-            child: Container(
-              width: 32,
-              height: 32,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: onPressed == null
-                      ? AppColors.borderLight
-                      : AppColors.border,
-                ),
-              ),
-              child: Icon(
-                icon,
-                size: 16,
-                color: onPressed == null ? AppColors.muted : AppColors.ink,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PickerField extends StatelessWidget {
-  const _PickerField({
-    required this.label,
-    required this.icon,
-    required this.value,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final String? value;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          prefixIcon: Icon(icon, size: 18),
-        ),
-        child: Text(
-          value ?? 'Select',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: value == null ? FontWeight.w400 : FontWeight.w600,
-            color: value == null ? AppColors.muted : AppColors.ink,
-          ),
-        ),
-      ),
-    );
   }
 }

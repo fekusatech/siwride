@@ -255,6 +255,8 @@
                 : geocodeAddress(dropoff),
         ]);
 
+        resolvedCoords = pickupCoords && dropoffCoords ? { pickup: pickupCoords, dropoff: dropoffCoords } : null;
+
         if (pickupCoords && dropoffCoords) {
             await fetchPriceEstimate(
                 pickupCoords.lat,
@@ -266,6 +268,9 @@
             isPricingLoaded = true;
         }
     }
+
+    /** Coordinates the shown prices were computed from; passed to checkout so the price can't drift. */
+    let resolvedCoords = $state<{ pickup: { lat: number; lng: number }; dropoff: { lat: number; lng: number } } | null>(null);
 
     // Call geocode whenever pickup or dropoff changes (debounced)
     let debounceTimer: ReturnType<typeof setTimeout>;
@@ -401,6 +406,14 @@
             trip_type: tripType,
             return_date: returnDate,
             return_time: returnTime,
+            ...(resolvedCoords
+                ? {
+                      pickup_lat: String(resolvedCoords.pickup.lat),
+                      pickup_lng: String(resolvedCoords.pickup.lng),
+                      dropoff_lat: String(resolvedCoords.dropoff.lat),
+                      dropoff_lng: String(resolvedCoords.dropoff.lng),
+                  }
+                : {}),
         });
     }
 

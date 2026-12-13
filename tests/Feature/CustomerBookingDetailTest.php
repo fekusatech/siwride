@@ -12,6 +12,9 @@ beforeEach(function () {
         'status' => DriverServiceBooking::STATUS_CONFIRMED,
         'payment_status' => DriverServiceBooking::PAYMENT_PAID,
     ]);
+    $this->post(route('booking.access.store', ['kind' => 'driver-service', 'bookingCode' => $this->booking->booking_code]), [
+        'email' => $this->booking->customer_email,
+    ])->assertRedirect(route('driver-services.booking.detail', $this->booking->booking_code));
 });
 
 it('shows assigned driver only after booking is confirmed', function () {
@@ -61,4 +64,15 @@ it('reflects the new driver after reassignment approval', function () {
 it('404s for unknown booking code', function () {
     $this->get(route('driver-services.booking.detail', 'SVC-NOPE'))
         ->assertNotFound();
+});
+
+it('requires a matching booking email for guests', function () {
+    $this->flushSession();
+    $detail = route('driver-services.booking.detail', $this->booking->booking_code);
+    $verify = ['kind' => 'driver-service', 'bookingCode' => $this->booking->booking_code];
+
+    $this->get($detail)->assertRedirect(route('booking.access.show', $verify));
+    $this->post(route('booking.access.store', $verify), ['email' => 'wrong@example.com'])
+        ->assertSessionHasErrors('email');
+    $this->get($detail)->assertRedirect(route('booking.access.show', $verify));
 });

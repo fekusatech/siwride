@@ -57,7 +57,7 @@
         <div class="d-flex align-items-center justify-content-between mb-4">
             <div>
                 <h4 class="mb-0">Transactions</h4>
-                <p class="text-muted mb-0">Manual transactions with QRIS payment via Xendit</p>
+                <p class="text-muted mb-0">Manual transactions with QRIS payment</p>
             </div>
             <Link
                 href="/admin/transactions/create"

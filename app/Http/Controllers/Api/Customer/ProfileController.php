@@ -4,7 +4,10 @@ namespace App\Http\Controllers\Api\Customer;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\Customer\BookingResource;
+use App\Http\Resources\Api\Customer\ServiceBookingResource;
+use App\Models\ActivityBooking;
 use App\Models\Customer;
+use App\Models\DriverServiceBooking;
 use App\Services\OrderCancellationService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -61,9 +64,15 @@ class ProfileController extends Controller
 
         $orders->each(fn ($order) => $cancellations->autoCancelIfEligible($order));
 
-        return response()->json([
-            'status' => 'success',
-            'data' => BookingResource::collection($orders),
-        ]);
+        $activities = ActivityBooking::query()->where('customer_id', $customer->id)->with('activity')->get();
+        $services = DriverServiceBooking::query()->where('customer_id', $customer->id)->with(['driverService', 'assignedDriver'])->get();
+        $bookings = $orders->toBase()->concat($activities)->concat($services)
+            ->sortByDesc('created_at')
+            ->values()
+            ->map(fn ($booking) => $booking instanceof ActivityBooking || $booking instanceof DriverServiceBooking
+                ? new ServiceBookingResource($booking)
+                : new BookingResource($booking));
+
+        return response()->json(['status' => 'success', 'data' => $bookings]);
     }
 }

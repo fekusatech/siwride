@@ -25,6 +25,7 @@ class CustomerTransferPricingService
         float $dropoffLatitude,
         float $dropoffLongitude,
         ?int $passengers = null,
+        int $pricePrecision = 2,
     ): array {
         $pickupZone = Zone::findContainingPoint($pickupLatitude, $pickupLongitude);
         $dropoffZone = Zone::findContainingPoint($dropoffLatitude, $dropoffLongitude);
@@ -77,7 +78,7 @@ class CustomerTransferPricingService
             'duration_minutes' => (int) round($distance / 30 * 60),
             'prices' => $vehicles->map(fn (VehicleCategory $vehicle): array => [
                 'id' => $vehicle->id,
-                'estimated_price' => round($pricingRule->calculate($vehicle, $distance), 2),
+                'estimated_price' => round($pricingRule->calculate($vehicle, $distance), $pricePrecision),
                 'price_per_km' => (float) $vehicle->price_per_km,
             ]),
         ];

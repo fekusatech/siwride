@@ -97,6 +97,9 @@
                     <li class:current={isActive('/', true)}>
                         <Link href="/">Home</Link>
                     </li>
+                    <li>
+                        <a href="/#our-services">Experiences</a>
+                    </li>
                     <li
                         class="dropdown"
                         class:current={isActive('/about') ||
