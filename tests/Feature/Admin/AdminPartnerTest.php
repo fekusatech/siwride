@@ -5,6 +5,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\Http;
 
 beforeEach(function () {
+    Http::fake(['*' => Http::response('', 200)]);
     $this->admin = User::factory()->create(['role' => 'admin']);
 });
 
@@ -32,7 +33,7 @@ it('rejects a pending partner', function () {
     $partner = Partner::factory()->create(['approved_at' => now()]);
 
     $this->actingAs($this->admin)
-        ->patch("/admin/partners/{$partner->id}/reject")
+        ->patch("/admin/partners/{$partner->id}/reject", ['rejection_reason' => 'Dokumen tidak sesuai'])
         ->assertRedirect();
 
     expect($partner->fresh()->status)->toBe(Partner::STATUS_REJECTED)
@@ -66,7 +67,7 @@ it('sends a whatsapp rejection message', function () {
     $partner = Partner::factory()->create();
 
     $this->actingAs($this->admin)
-        ->patch("/admin/partners/{$partner->id}/reject")
+        ->patch("/admin/partners/{$partner->id}/reject", ['rejection_reason' => 'Dokumen tidak sesuai'])
         ->assertRedirect();
 
     Http::assertSent(fn ($request) => str_contains($request['text'], 'belum dapat melanjutkan'));

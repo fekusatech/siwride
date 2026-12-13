@@ -20,6 +20,9 @@ RUN apt-get update && apt-get install -y \
 RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install pdo pdo_mysql gd zip xml
 
+# Allow three partner documents of up to 5 MB in one multipart request.
+RUN printf 'upload_max_filesize=5M\npost_max_size=20M\n' > "$PHP_INI_DIR/conf.d/uploads.ini"
+
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 
