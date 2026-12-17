@@ -18,6 +18,7 @@ use App\Http\Controllers\DriverServiceBookingController;
 use App\Http\Controllers\DriverServiceListController;
 use App\Http\Controllers\LocationSearchController;
 use App\Http\Controllers\PartnerApplyController;
+use App\Http\Controllers\PartnerCorrectionController;
 use App\Http\Controllers\PartnerPortalController;
 use App\Http\Controllers\PublicClaimController;
 use App\Http\Controllers\PublicPartnerController;
@@ -101,6 +102,8 @@ Route::prefix('agent')->name('agent.')->group(function () {
     Route::middleware('auth:partner')->group(function () {
         Route::get('/', [PartnerPortalController::class, 'index'])->name('dashboard');
         Route::get('application', [PartnerPortalController::class, 'application'])->name('application');
+        Route::get('application/corrections', [PartnerCorrectionController::class, 'edit'])->name('application.corrections');
+        Route::post('application/corrections', [PartnerCorrectionController::class, 'update'])->middleware('throttle:5,1')->name('application.resubmit');
         Route::post('logout', [PartnerAccountAuthController::class, 'logout'])->name('logout');
         Route::get('features/{feature}', [PartnerPortalController::class, 'feature'])->middleware(EnsurePartnerActive::class)->name('feature');
     });
@@ -199,6 +202,7 @@ Route::middleware('guest:customer')->group(function () {
     Route::post('/customer/reset-password', [CustomerAuthController::class, 'resetPassword']);
 });
 
+use App\Http\Controllers\Admin\AgencyApplicationController;
 use App\Http\Controllers\Admin\DokuSettingController;
 use App\Http\Controllers\Admin\PackTierController;
 use App\Http\Controllers\Admin\RideSharing\CityController;
@@ -283,6 +287,11 @@ Route::middleware(['auth', AdminMiddleware::class])->group(function () {
     Route::post('admin/drivers/{driver}/sync-user', [DriverController::class, 'syncUser'])->name('admin.drivers.sync-user');
     Route::resource('admin/drivers', DriverController::class)->names('admin.drivers');
 
+    Route::get('admin/agency-applications', [AgencyApplicationController::class, 'index'])->name('admin.agency-applications.index');
+    Route::get('admin/agency-applications/{partner}', [AgencyApplicationController::class, 'show'])->name('admin.agency-applications.show');
+    Route::patch('admin/agency-applications/{partner}/request-changes', [AgencyApplicationController::class, 'requestChanges'])->name('admin.agency-applications.request-changes');
+    Route::post('admin/agency-applications/{partner}/notes', [AgencyApplicationController::class, 'note'])->name('admin.agency-applications.notes');
+    Route::post('admin/agency-applications/{partner}/notifications/{review}/retry', [AgencyApplicationController::class, 'retry'])->middleware('throttle:5,1')->name('admin.agency-applications.retry');
     Route::get('admin/partners/{partner}/documents/{document}', [PartnerController::class, 'document'])->name('admin.partners.document');
     Route::patch('admin/partners/{partner}/approve', [PartnerController::class, 'approve'])->name('admin.partners.approve');
     Route::patch('admin/partners/{partner}/reject', [PartnerController::class, 'reject'])->name('admin.partners.reject');

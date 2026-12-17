@@ -32,7 +32,8 @@ class PartnerPortalController extends Controller
 
         return Inertia::render('Public/PartnerPortal', [
             'account' => $account->only(['id', 'name', 'email']),
-            'application' => $application?->only(['id', 'name', 'contact_name', 'email', 'phone', 'business_address', 'operating_city', 'status', 'created_at', 'approved_at', 'rejection_reason']),
+            'application' => $application?->only(['id', 'name', 'contact_name', 'email', 'phone', 'business_address', 'operating_city', 'status', 'created_at', 'approved_at', 'rejection_reason', 'requested_changes', 'application_version', 'submitted_at']),
+            'reviewHistory' => $application?->reviews()->where('action', '!=', 'note')->latest('id')->get(['id', 'action', 'application_version', 'from_status', 'to_status', 'reason', 'requested_changes', 'changed_fields', 'created_at']) ?? [],
             'canUseFeatures' => $application?->isActive() ?? false,
             'feature' => $feature,
             'section' => $request->routeIs('agent.application') ? 'application' : 'overview',

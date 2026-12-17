@@ -16,6 +16,8 @@ class Partner extends Model
 
     public const STATUS_PENDING = 'pending';
 
+    public const STATUS_CHANGES_REQUESTED = 'changes_requested';
+
     public const STATUS_ACTIVE = 'active';
 
     public const STATUS_REJECTED = 'rejected';
@@ -25,6 +27,7 @@ class Partner extends Model
     public const TYPE_GUIDE = 'guide';
 
     protected $fillable = [
+        'application_version', 'submitted_at', 'requested_changes',
         'partner_account_id',
         'type',
         'name',
@@ -43,6 +46,7 @@ class Partner extends Model
     ];
 
     protected $hidden = [
+        'requested_changes', 'application_version', 'submitted_at',
         'partner_account_id',
         'password',
         'remember_token',
@@ -57,6 +61,9 @@ class Partner extends Model
     protected function casts(): array
     {
         return [
+            'application_version' => 'integer',
+            'requested_changes' => 'array',
+            'submitted_at' => 'datetime',
             'password' => 'hashed',
             'approved_at' => 'datetime',
         ];
@@ -72,6 +79,16 @@ class Partner extends Model
     public function account(): BelongsTo
     {
         return $this->belongsTo(PartnerAccount::class, 'partner_account_id');
+    }
+
+    public function isAgencyApplication(): bool
+    {
+        return $this->type === self::TYPE_TRAVEL && $this->partner_account_id !== null;
+    }
+
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(PartnerApplicationReview::class);
     }
 
     public function orders(): HasMany

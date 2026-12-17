@@ -1,7 +1,8 @@
 <script lang="ts">
     import { Link, page } from '@inertiajs/svelte';
-    import { edit as dokuSettings } from '@/routes/admin/settings/doku';
     import { onMount } from 'svelte';
+    import { index as agencyApplications } from '@/actions/App/Http/Controllers/Admin/AgencyApplicationController';
+    import { edit as dokuSettings } from '@/routes/admin/settings/doku';
 
     let { toggleSidebar, closeSidebar } = $props();
     const settings = $derived(page.props.settings as any);
@@ -39,7 +40,10 @@
     <!-- Brand Logo -->
     <Link href="/dashboard" class="logo">
         <span class="logo-light">
-            <span class="logo-lg" style="display: flex; align-items: center; justify-content: center; gap: 10px;">
+            <span
+                class="logo-lg"
+                style="display: flex; align-items: center; justify-content: center; gap: 10px;"
+            >
                 {#if settings.logo}
                     <img
                         src="{settings.logo}?v={new Date(
@@ -48,7 +52,9 @@
                         alt="{settings.business_name} Logo"
                         style="width: 45px; height: 45px; border-radius: 50%; object-fit: cover; background: white; padding: 2px;"
                     />
-                    <span style="font-size: 22px; font-weight: bold; color: var(--bs-heading-color); white-space: nowrap; letter-spacing: 0.5px;">
+                    <span
+                        style="font-size: 22px; font-weight: bold; color: var(--bs-heading-color); white-space: nowrap; letter-spacing: 0.5px;"
+                    >
                         {settings.business_name || 'Siwride'}
                     </span>
                 {:else}
@@ -74,7 +80,10 @@
         </span>
 
         <span class="logo-dark">
-            <span class="logo-lg" style="display: flex; align-items: center; justify-content: center; gap: 10px;">
+            <span
+                class="logo-lg"
+                style="display: flex; align-items: center; justify-content: center; gap: 10px;"
+            >
                 {#if settings.logo}
                     <img
                         src="{settings.logo}?v={new Date(
@@ -83,7 +92,9 @@
                         alt="{settings.business_name} Logo"
                         style="width: 45px; height: 45px; border-radius: 50%; object-fit: cover; background: white; padding: 2px;"
                     />
-                    <span style="font-size: 22px; font-weight: bold; color: var(--bs-heading-color); white-space: nowrap; letter-spacing: 0.5px;">
+                    <span
+                        style="font-size: 22px; font-weight: bold; color: var(--bs-heading-color); white-space: nowrap; letter-spacing: 0.5px;"
+                    >
                         {settings.business_name || 'Siwride'}
                     </span>
                 {:else}
@@ -163,16 +174,14 @@
 
             <li class="side-nav-item">
                 <Link href="/admin/transactions" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-qrcode"></i></span
-                    >
+                    <span class="menu-icon"><i class="ti ti-qrcode"></i></span>
                     <span class="menu-text"> Transactions </span>
                 </Link>
             </li>
 
             <li class="side-nav-item">
                 <Link href="/admin/withdrawals" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-cash"></i></span
-                    >
+                    <span class="menu-icon"><i class="ti ti-cash"></i></span>
                     <span class="menu-text"> Withdrawals </span>
                 </Link>
             </li>
@@ -195,21 +204,32 @@
 
             <li class="side-nav-item">
                 <Link href="/admin/vehicle-categories" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-category"></i></span>
+                    <span class="menu-icon"><i class="ti ti-category"></i></span
+                    >
                     <span class="menu-text"> Vehicle Categories </span>
                 </Link>
             </li>
 
             <li class="side-nav-item">
+                <Link href={agencyApplications.url()} class="side-nav-link"
+                    ><span class="menu-icon"
+                        ><i class="ti ti-file-search"></i></span
+                    ><span class="menu-text">Agency Applications</span></Link
+                >
+            </li>
+            <li class="side-nav-item">
                 <Link href="/admin/partners" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-handshake"></i></span>
+                    <span class="menu-icon"
+                        ><i class="ti ti-handshake"></i></span
+                    >
                     <span class="menu-text"> Partners </span>
                 </Link>
             </li>
 
             <li class="side-nav-item">
                 <Link href="/admin/activities" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-mountain"></i></span>
+                    <span class="menu-icon"><i class="ti ti-mountain"></i></span
+                    >
                     <span class="menu-text"> Activities </span>
                 </Link>
             </li>
@@ -223,21 +243,30 @@
 
             <li class="side-nav-item">
                 <Link href="/admin/driver-services" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-briefcase"></i></span>
+                    <span class="menu-icon"
+                        ><i class="ti ti-briefcase"></i></span
+                    >
                     <span class="menu-text"> Driver Services </span>
                 </Link>
             </li>
 
             <li class="side-nav-item">
-                <Link href="/admin/driver-service-bookings" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-calendar-event"></i></span>
+                <Link
+                    href="/admin/driver-service-bookings"
+                    class="side-nav-link"
+                >
+                    <span class="menu-icon"
+                        ><i class="ti ti-calendar-event"></i></span
+                    >
                     <span class="menu-text"> Service Bookings </span>
                 </Link>
             </li>
 
             <li class="side-nav-item">
                 <Link href="/admin/service-reassignments" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-arrows-exchange"></i></span>
+                    <span class="menu-icon"
+                        ><i class="ti ti-arrows-exchange"></i></span
+                    >
                     <span class="menu-text"> Reassignments </span>
                 </Link>
             </li>
@@ -251,7 +280,9 @@
 
             <li class="side-nav-item">
                 <Link href="/admin/driver-referrals" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-report-money"></i></span>
+                    <span class="menu-icon"
+                        ><i class="ti ti-report-money"></i></span
+                    >
                     <span class="menu-text"> Driver Referrals </span>
                 </Link>
             </li>
@@ -260,16 +291,19 @@
 
             <li class="side-nav-item">
                 <Link href="/admin/promos" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-percentage"></i></span>
+                    <span class="menu-icon"
+                        ><i class="ti ti-percentage"></i></span
+                    >
                     <span class="menu-text"> Promos </span>
                 </Link>
             </li>
 
             <li class="side-nav-title mt-2">Ride Sharing</li>
-            
+
             <li class="side-nav-item">
                 <Link href="/admin/rs-cities" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-building"></i></span>
+                    <span class="menu-icon"><i class="ti ti-building"></i></span
+                    >
                     <span class="menu-text"> Cities </span>
                 </Link>
             </li>
@@ -308,7 +342,9 @@
 
             <li class="side-nav-item">
                 <Link href="/admin/app-versions" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-device-mobile"></i></span>
+                    <span class="menu-icon"
+                        ><i class="ti ti-device-mobile"></i></span
+                    >
                     <span class="menu-text"> App Versions </span>
                 </Link>
             </li>
@@ -339,8 +375,7 @@
 
             <li class="side-nav-item">
                 <Link href="/admin/settings/frontend" class="side-nav-link">
-                    <span class="menu-icon"><i class="ti ti-layout"></i></span
-                    >
+                    <span class="menu-icon"><i class="ti ti-layout"></i></span>
                     <span class="menu-text"> Landing Page </span>
                 </Link>
             </li>

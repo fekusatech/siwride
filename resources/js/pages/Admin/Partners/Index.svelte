@@ -1,5 +1,6 @@
 <script lang="ts">
     import { Link, router } from '@inertiajs/svelte';
+    import { show as reviewApplication } from '@/actions/App/Http/Controllers/Admin/AgencyApplicationController';
     import {
         index,
         approve,
@@ -195,43 +196,56 @@
                                         <div
                                             class="d-flex align-items-center justify-content-center gap-2"
                                         >
-                                            {#if partner.status === 'pending'}
+                                            {#if partner.is_agency_application}
+                                                <Link
+                                                    href={reviewApplication.url(
+                                                        partner.id,
+                                                    )}
+                                                    class="btn btn-sm btn-outline-primary"
+                                                    >Review</Link
+                                                >
+                                            {:else}
+                                                {#if partner.status === 'pending'}
+                                                    <button
+                                                        onclick={() =>
+                                                            approvePartner(
+                                                                partner.id,
+                                                            )}
+                                                        class="btn btn-sm btn-icon btn-success"
+                                                        title="Approve"
+                                                    >
+                                                        <i class="ti ti-check"
+                                                        ></i>
+                                                    </button>
+                                                    <button
+                                                        onclick={() =>
+                                                            reviewPartner(
+                                                                partner.id,
+                                                            )}
+                                                        class="btn btn-sm btn-icon btn-warning"
+                                                        title="Review and reject"
+                                                    >
+                                                        <i class="ti ti-x"></i>
+                                                    </button>
+                                                {/if}
+                                                <Link
+                                                    title="Review partner"
+                                                    href={edit.url(partner.id)}
+                                                    class="btn btn-sm btn-icon btn-primary"
+                                                >
+                                                    <i class="ti ti-edit"></i>
+                                                </Link>
                                                 <button
+                                                    title="Delete partner"
                                                     onclick={() =>
-                                                        approvePartner(
+                                                        deletePartner(
                                                             partner.id,
                                                         )}
-                                                    class="btn btn-sm btn-icon btn-success"
-                                                    title="Approve"
+                                                    class="btn btn-sm btn-icon btn-danger"
                                                 >
-                                                    <i class="ti ti-check"></i>
-                                                </button>
-                                                <button
-                                                    onclick={() =>
-                                                        reviewPartner(
-                                                            partner.id,
-                                                        )}
-                                                    class="btn btn-sm btn-icon btn-warning"
-                                                    title="Review and reject"
-                                                >
-                                                    <i class="ti ti-x"></i>
+                                                    <i class="ti ti-trash"></i>
                                                 </button>
                                             {/if}
-                                            <Link
-                                                title="Review partner"
-                                                href={edit.url(partner.id)}
-                                                class="btn btn-sm btn-icon btn-primary"
-                                            >
-                                                <i class="ti ti-edit"></i>
-                                            </Link>
-                                            <button
-                                                title="Delete partner"
-                                                onclick={() =>
-                                                    deletePartner(partner.id)}
-                                                class="btn btn-sm btn-icon btn-danger"
-                                            >
-                                                <i class="ti ti-trash"></i>
-                                            </button>
                                         </div>
                                     </td>
                                 </tr>

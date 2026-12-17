@@ -40,6 +40,8 @@ return [
         'api_key' => env('WA_API_KEY'),
         'session_id' => env('WA_SESSION_ID', 'Test'),
         'group_id' => env('WA_GROUP_ID'),
+        'agency_review_mode' => env('PARTNER_REVIEW_NOTIFICATION_MODE', in_array(env('APP_ENV', 'production'), ['local', 'testing'], true) ? 'log' : 'live'),
+        'agency_review_test_recipient' => env('PARTNER_REVIEW_TEST_RECIPIENT'),
     ],
 
     'doku' => [

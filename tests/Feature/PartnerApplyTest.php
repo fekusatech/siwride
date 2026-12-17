@@ -2,9 +2,12 @@
 
 use App\Models\Partner;
 use App\Models\PartnerAccount;
+use App\Services\PartnerApplicationWorkflow;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
+use Mockery\MockInterface;
 
 beforeEach(function () {
     Storage::fake('local');
@@ -81,4 +84,14 @@ it('rejects public guide registration even with complete documents', function ()
     $this->post('/become-partner', [...$this->application, 'type' => 'guide'])->assertSessionHasErrors('type');
     expect(Partner::count())->toBe(0);
     expect(Storage::disk('local')->allFiles())->toBeEmpty();
+});
+
+it('removes newly uploaded documents when a later initial upload fails', function () {
+    $this->partialMock(PartnerApplicationWorkflow::class, function (MockInterface $mock): void {
+        $mock->shouldReceive('storeDocument')->with(Mockery::type(UploadedFile::class), 'nik_image')->once()->passthru();
+        $mock->shouldReceive('storeDocument')->with(Mockery::type(UploadedFile::class), 'nib_document')->once()
+            ->andThrow(ValidationException::withMessages(['nib_document' => 'Unable to save the document. Please try again.']));
+    });
+    $this->post('/become-partner', $this->application)->assertSessionHasErrors('nib_document');
+    expect(Partner::count())->toBe(0)->and(Storage::disk('local')->allFiles())->toBe([]);
 });

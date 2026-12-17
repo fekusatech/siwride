@@ -3,9 +3,10 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use App\Http\Requests\RejectPartnerRequest;
+use App\Http\Requests\ReviewPartnerApplicationRequest;
 use App\Http\Requests\UpdatePartnerRequest;
 use App\Models\Partner;
+use App\Services\PartnerApplicationWorkflow;
 use App\Services\WhatsAppService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,7 +37,7 @@ class PartnerController extends Controller
             ->withCount('orders')
             ->latest()
             ->paginate(10)
-            ->withQueryString();
+            ->withQueryString()->through(fn (Partner $partner) => $partner->setAttribute('is_agency_application', $partner->isAgencyApplication()));
 
         return Inertia::render('Admin/Partners/Index', [
             'partners' => $partners,
@@ -50,8 +51,13 @@ class PartnerController extends Controller
     /**
      * Approve a pending partner application.
      */
-    public function approve(Partner $partner, WhatsAppService $wa): RedirectResponse
+    public function approve(ReviewPartnerApplicationRequest $request, Partner $partner, WhatsAppService $wa, PartnerApplicationWorkflow $workflow): RedirectResponse
     {
+        if ($partner->isAgencyApplication()) {
+            $workflow->decide($partner, $request->user(), 'approve', $request->validated());
+
+            return back()->with('success', 'Agency approved. Notification delivery is tracked below.');
+        }
         $partner->approve();
 
         $this->notifyStatus($partner, $wa);
@@ -62,8 +68,13 @@ class PartnerController extends Controller
     /**
      * Reject a pending partner application.
      */
-    public function reject(RejectPartnerRequest $request, Partner $partner, WhatsAppService $wa): RedirectResponse
+    public function reject(ReviewPartnerApplicationRequest $request, Partner $partner, WhatsAppService $wa, PartnerApplicationWorkflow $workflow): RedirectResponse
     {
+        if ($partner->isAgencyApplication()) {
+            $workflow->decide($partner, $request->user(), 'reject', $request->validated());
+
+            return back()->with('success', 'Agency rejected. Notification delivery is tracked below.');
+        }
         $partner->reject($request->validated('rejection_reason'));
 
         $this->notifyStatus($partner, $wa);
@@ -74,8 +85,12 @@ class PartnerController extends Controller
     /**
      * Show the form for editing the specified resource.
      */
-    public function edit(Partner $partner): Response
+    public function edit(Partner $partner): Response|RedirectResponse
     {
+        if ($partner->isAgencyApplication()) {
+            return redirect()->route('admin.agency-applications.show', $partner);
+        }
+
         return Inertia::render('Admin/Partners/Edit', [
             'partner' => $partner->makeVisible(['nik', 'nib', 'npwp', 'contact_name', 'business_address', 'rejection_reason']),
             'documents' => collect(['nik_image', 'nib_document', 'npwp_document'])->filter(fn (string $field): bool => filled($partner->{$field}))->values(),
@@ -149,15 +164,18 @@ class PartnerController extends Controller
         }
     }
 
-    public function document(Partner $partner, string $document): StreamedResponse
+    public function document(Request $request, Partner $partner, string $document): StreamedResponse
     {
         abort_unless(in_array($document, ['nik_image', 'nib_document', 'npwp_document'], true), 404);
         $path = $partner->{$document};
         abort_unless($path && Storage::disk('local')->exists($path), 404);
 
-        return Storage::disk('local')->download($path, $document.'.'.pathinfo($path, PATHINFO_EXTENSION), [
+        $method = $request->boolean('preview') ? 'response' : 'download';
+
+        return Storage::disk('local')->{$method}($path, $document.'.'.pathinfo($path, PATHINFO_EXTENSION), [
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
+            'X-Frame-Options' => 'SAMEORIGIN',
         ]);
     }
 
@@ -166,6 +184,7 @@ class PartnerController extends Controller
      */
     public function destroy(Partner $partner): RedirectResponse
     {
+        abort_if($partner->isAgencyApplication(), 403, 'Agency applications retain their review history.');
         if ($partner->nik_image) {
             Storage::disk('local')->delete($partner->nik_image);
         }

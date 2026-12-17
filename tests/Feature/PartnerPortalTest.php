@@ -9,6 +9,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 
@@ -72,20 +73,20 @@ it('locks feature endpoints on the server until approval', function (?string $st
     foreach (['orders', 'services', 'team', 'reports'] as $feature) {
         $this->get('/agent/features/'.$feature)->assertForbidden();
     }
-})->with([null, 'pending', 'rejected']);
+})->with([null, 'pending', 'rejected', 'changes_requested']);
 
-it('unlocks coming soon pages after admin approval and locks them again after rejection', function () {
+it('unlocks coming soon pages after approval and prevents changing a terminal decision', function () {
+    Queue::fake();
     Http::fake();
     $account = PartnerAccount::factory()->create();
     $application = Partner::factory()->travel()->create(['partner_account_id' => $account->id]);
     $admin = User::factory()->create(['role' => 'admin']);
-    $this->actingAs($admin, 'web')->patch('/admin/partners/'.$application->id.'/approve')->assertSessionHasNoErrors();
+    $this->actingAs($admin, 'web')->patch('/admin/partners/'.$application->id.'/approve', ['application_version' => 1])->assertSessionHasNoErrors();
     $this->actingAs($account, 'partner')->get('/agent/features/orders')->assertInertia(fn ($page) => $page->where('feature', 'orders')->where('canUseFeatures', true));
     $this->get('/agent/features/unknown')->assertNotFound();
-    $this->actingAs($admin, 'web')->patch('/admin/partners/'.$application->id.'/reject', ['rejection_reason' => 'Dokumen perlu diperiksa ulang'])->assertSessionHasNoErrors();
-    $this->actingAs($account, 'partner')->get('/agent/features/orders')->assertForbidden();
-    $this->get('/agent')->assertInertia(fn ($page) => $page->where('application.status', 'rejected')->where('application.rejection_reason', 'Dokumen perlu diperiksa ulang'));
-    Http::assertSentCount(2);
+    $this->actingAs($admin, 'web')->patch('/admin/partners/'.$application->id.'/reject', ['application_version' => 1, 'rejection_reason' => 'Unsupported status change'])->assertSessionHasErrors('review');
+    expect($application->fresh()->status)->toBe('active');
+    Http::assertNothingSent();
 });
 
 it('blocks repeat applications and redirects owners to their existing status', function (string $status) {

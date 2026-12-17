@@ -1,6 +1,65 @@
 export const partnerLanguage = $state<{ value: 'en' | 'id' }>({ value: 'en' });
 
 const translations: Record<string, string> = {
+    Diperbarui: 'Updated',
+    'Perbaikan belum dikirim. Tinggalkan halaman ini? Isian akan hilang dan dokumen perlu dipilih ulang.':
+        'Your corrections have not been submitted. Leave this page? Your edits will be lost and replacement documents must be selected again.',
+    'Perbaikan baru tersimpan setelah dikirim. Jika meninggalkan halaman, dokumen pengganti perlu dipilih ulang.':
+        'Corrections are saved after submission. If you leave this page, replacement documents must be selected again.',
+
+    'Pengajuan telah berubah. Muat ulang untuk melihat versi terbaru.':
+        'This application has changed. Reload to review its latest version.',
+    'Pengajuan sudah berubah. Muat ulang sebelum membuat keputusan.':
+        'This application has already changed. Reload before making a decision.',
+    'Hanya kolom yang diminta yang dapat diperbaiki.':
+        'Only requested fields can be corrected.',
+    'Kolom ini tidak diminta untuk diperbaiki.':
+        'This field was not requested for correction.',
+    'Dokumen gagal disimpan. Silakan coba lagi.':
+        'Unable to save the document. Please try again.',
+    'Perbaikan Anda telah dikirim untuk diperiksa.':
+        'Your corrections have been submitted for review.',
+    'Nomor NIB': 'NIB number',
+    'Nomor NPWP': 'NPWP number',
+    'Kota/kabupaten operasional': 'Operating city / regency',
+    'Alamat usaha': 'Business address',
+
+    'Dokumen identitas penanggung jawab': 'Responsible person ID document',
+    'Nomor identitas penanggung jawab': 'Responsible person ID number',
+    Deskripsi: 'Description',
+    'Nama usaha': 'Business name',
+    'Ringkasan usaha': 'Business summary',
+    'Kembali ke pengajuan': 'Back to application',
+    'Periksa perbaikan': 'Review corrections',
+    'Kirim ulang pengajuan': 'Resubmit application',
+    'Ubah perbaikan': 'Edit corrections',
+    'Dokumen belum tersedia. Unggah pengganti.':
+        'Document unavailable. Upload a replacement.',
+    'Dokumen sebelumnya tetap tersimpan sampai perbaikan dikirim.':
+        'The previous document is kept until your corrections are submitted.',
+    'Gunakan PDF, JPG, atau PNG maksimal 5 MB.':
+        'Use PDF, JPG, or PNG files up to 5 MB.',
+    'Masukkan nomor WhatsApp yang valid.': 'Enter a valid WhatsApp number.',
+    'NPWP harus 15 atau 16 digit.': 'NPWP must contain 15 or 16 digits.',
+    'Nomor identitas belum lengkap.':
+        'Enter the complete identification number.',
+    'Karakter terlalu panjang.': 'The value exceeds the maximum length.',
+    'Pilih dokumen pengganti.': 'Select a replacement document.',
+    'Perlu diperbaiki': 'Correction required',
+    'Data lainnya tetap tersimpan. Akun, email, dan dokumen yang tidak diminta tidak berubah.':
+        'Your other details are saved. Your account, email, and documents not requested for correction remain unchanged.',
+    'Periksa perbaikan Anda': 'Review your corrections',
+    'PERBAIKAN PENGAJUAN': 'APPLICATION CORRECTIONS',
+    Versi: 'Version',
+    'Pengajuan dibuka kembali': 'Application reopened',
+    'Perbaikan dikirim': 'Corrections submitted',
+    'Riwayat pengajuan': 'Application history',
+    'Lihat perbaikan yang diminta': 'View requested corrections',
+    'Perbaiki pengajuan': 'Make corrections',
+    'Perbaiki bagian yang ditandai': 'Correct the marked details',
+    'Admin meminta perbaikan. Perbarui hanya bagian yang ditandai lalu kirim ulang pengajuan.':
+        'The admin has requested corrections. Update only the marked fields, then resubmit your application.',
+    'Perubahan diminta': 'Changes requested',
     'Tidak perlu mengirim ulang. Satu akun hanya memiliki satu pengajuan agen.':
         'No need to submit again. Each account has one agency application.',
     'Hasil akan tampil di portal dan dikirim melalui WhatsApp.':
@@ -161,7 +220,6 @@ const translations: Record<string, string> = {
     'Penanggung jawab': 'Responsible person',
     WhatsApp: 'WhatsApp',
     'Kota/kabupaten': 'City / regency',
-    'Alamat usaha': 'Business address',
     'Disiapkan untuk agen Anda': 'Coming to your agency workspace',
     'Profil usaha': 'Business profile',
     'Nama dan area layanan': 'Name and service area',
@@ -183,15 +241,12 @@ const translations: Record<string, string> = {
     'Periksa kembali data sebelum dikirim ke tim Siwride.':
         'Check your details before submitting to the Siwride team.',
     'Nama agen travel': 'Travel agency name',
-    'Kota/kabupaten operasional': 'Operating city / regency',
     'Nama penanggung jawab': 'Responsible person’s name',
     'Email aktif': 'Account email',
     'Nomor WhatsApp': 'WhatsApp number',
-    'Nomor NIB': 'NIB number',
     '13 digit': '13 digits',
     'NIK penanggung jawab': 'Responsible person’s NIK',
     '16 digit': '16 digits',
-    'Nomor NPWP': 'NPWP number',
     '15 atau 16 digit, tanpa tanda baca':
         '15 or 16 digits, without punctuation',
     'Dokumen NIB': 'NIB document',

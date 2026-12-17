@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { Link, router } from '@inertiajs/svelte';
+    import { Link, router, page } from '@inertiajs/svelte';
     import {
         ArrowRight,
         LayoutDashboard,
@@ -17,6 +17,7 @@
     } from 'lucide-svelte';
     import { register } from '@/actions/App/Http/Controllers/PartnerApplyController';
     import AppHead from '@/components/AppHead.svelte';
+    import PartnerCorrectionForm from '@/components/PartnerCorrectionForm.svelte';
     import PartnerLanguageSwitcher from '@/components/PartnerLanguageSwitcher.svelte';
     import { partnerLanguage, t } from '@/lib/partner-language.svelte';
     import { contact } from '@/routes';
@@ -26,12 +27,15 @@
         feature as featureRoute,
         logout,
     } from '@/routes/agent';
+    import { corrections } from '@/routes/agent/application';
     let {
         account,
         application,
         canUseFeatures,
         feature,
         section = 'overview',
+        correctionFields = {},
+        reviewHistory = [],
     }: {
         account: { id: number; name: string; email: string };
         application: null | {
@@ -42,15 +46,31 @@
             phone: string;
             business_address: string;
             operating_city: string;
-            status: 'pending' | 'active' | 'rejected';
+            status: 'pending' | 'active' | 'rejected' | 'changes_requested';
+            application_version?: number;
+            submitted_at?: string | null;
+            requested_changes?: { field: string; message: string }[] | null;
+            values?: Record<string, string | null>;
+            submitted_documents?: Record<string, boolean>;
             created_at: string;
             approved_at: string | null;
             rejection_reason: string | null;
         };
         canUseFeatures: boolean;
         feature: string | null;
-        section?: 'overview' | 'application';
+        section?: 'overview' | 'application' | 'corrections';
+        correctionFields?: Record<string, string>;
+        reviewHistory?: {
+            id: number;
+            action: string;
+            application_version: number;
+            reason: string | null;
+            created_at: string;
+        }[];
     } = $props();
+    const flash = $derived(
+        (page.props.flash ?? {}) as { success?: string; error?: string },
+    );
     let refreshing = $state(false);
     const menus = $derived([
         {
@@ -85,6 +105,7 @@
         !application
             ? t('Belum diajukan')
             : {
+                  changes_requested: t('Perubahan diminta'),
                   pending: t('Menunggu pemeriksaan'),
                   active: t('Disetujui'),
                   rejected: t('Ditolak'),
@@ -96,6 +117,9 @@
                   'Akun sudah siap. Lengkapi pengajuan agar usaha Anda dapat diperiksa tim Siwride.',
               )
             : {
+                  changes_requested: t(
+                      'Admin meminta perbaikan. Perbarui hanya bagian yang ditandai lalu kirim ulang pengajuan.',
+                  ),
                   pending: t(
                       'Pengajuan berhasil dikirim. Tim Siwride sedang memeriksa data dan dokumen usaha Anda.',
                   ),
@@ -105,6 +129,20 @@
                   ),
               }[application.status],
     );
+    const correctionLabels: Record<string, string> = {
+        name: 'Business name',
+        description: 'Description',
+        business_address: 'Business address',
+        operating_city: 'Operating city / regency',
+        contact_name: 'Responsible person',
+        phone: 'WhatsApp',
+        nib: 'NIB number',
+        nik: 'Responsible person ID number',
+        npwp: 'NPWP number',
+        nib_document: 'NIB document',
+        nik_image: 'Responsible person ID document',
+        npwp_document: 'NPWP document',
+    };
     function date(value: string): string {
         return (
             new Intl.DateTimeFormat(
@@ -119,7 +157,7 @@
     }
     function refresh(): void {
         router.reload({
-            only: ['application', 'canUseFeatures'],
+            only: ['application', 'canUseFeatures', 'reviewHistory'],
             onStart: () => (refreshing = true),
             onFinish: () => (refreshing = false),
         });
@@ -129,7 +167,7 @@
 <AppHead
     title={selected
         ? `${selected.label} · ${t('Portal Agen')}`
-        : section === 'application'
+        : section === 'application' || section === 'corrections'
           ? t('Pengajuan Agen')
           : t('Portal Agen')}
 />
@@ -156,8 +194,11 @@
             >
             <Link
                 href={applicationRoute.url()}
-                class={`nav-link ${section === 'application' ? 'selected' : ''}`}
-                aria-current={section === 'application' ? 'page' : undefined}
+                class={`nav-link ${section === 'application' || section === 'corrections' ? 'selected' : ''}`}
+                aria-current={section === 'application' ||
+                section === 'corrections'
+                    ? 'page'
+                    : undefined}
                 ><FileText size={18} aria-hidden="true" /><span
                     >{t('Pengajuan')}<small
                         >{application
@@ -204,7 +245,7 @@
                 <p class="eyebrow">{t('PORTAL AGEN TRAVEL')}</p>
                 <h1>
                     {selected?.label ||
-                        (section === 'application'
+                        (section === 'application' || section === 'corrections'
                             ? t('Pengajuan agen')
                             : t('Ringkasan kemitraan'))}
                 </h1>
@@ -219,6 +260,12 @@
                         : t('Perbarui status')}</button
                 >{/if}
         </header>
+        {#if flash.success}<p class="application-panel" role="status">
+                {t(flash.success)}
+            </p>{/if}
+        {#if flash.error}<p class="application-panel" role="alert">
+                {t(flash.error)}
+            </p>{/if}
         {#if selected}
             <section class="coming-soon" aria-labelledby="coming-soon-title">
                 <span class="feature-icon"
@@ -244,6 +291,8 @@
                     /></Link
                 >
             </section>
+        {:else if section === 'corrections' && application}
+            <PartnerCorrectionForm {application} fields={correctionFields} />
         {:else if section === 'application'}
             <div class="application-page">
                 <section
@@ -279,6 +328,34 @@
                         {:else}<FileText size={28} aria-hidden="true" />{/if}
                     </span>
                 </section>
+                {#if application?.status === 'changes_requested'}
+                    <section
+                        class="application-panel"
+                        aria-labelledby="corrections-title"
+                    >
+                        <h2 id="corrections-title">
+                            {t('Perbaiki bagian yang ditandai')}
+                        </h2>
+                        <ul class="requested-corrections">
+                            {#each application.requested_changes ?? [] as change (change.field)}<li
+                                >
+                                    <strong
+                                        >{t(
+                                            correctionLabels[change.field] ??
+                                                change.field,
+                                        )}</strong
+                                    >
+                                    <p>{change.message}</p>
+                                </li>{/each}
+                        </ul>
+                        <Link class="primary-action" href={corrections.url()}
+                            >{t('Perbaiki pengajuan')}<ArrowRight
+                                size={17}
+                                aria-hidden="true"
+                            /></Link
+                        >
+                    </section>
+                {/if}
                 <div class="application-columns">
                     <div class="application-content">
                         {#if application?.status === 'rejected'}
@@ -324,7 +401,10 @@
                                         </h2>
                                         <p>
                                             {t('Dikirim pada')}
-                                            {date(application.created_at)}
+                                            {date(
+                                                application.submitted_at ??
+                                                    application.created_at,
+                                            )}
                                         </p>
                                     </div>
                                 </div>
@@ -419,7 +499,10 @@
                                     </h3>
                                     <p>
                                         {application
-                                            ? date(application.created_at)
+                                            ? date(
+                                                  application.submitted_at ??
+                                                      application.created_at,
+                                              )
                                             : t(
                                                   'Isi data usaha dan unggah dokumen.',
                                               )}
@@ -473,7 +556,10 @@
                                             ? t('Agen disetujui')
                                             : application?.status === 'rejected'
                                               ? t('Pengajuan ditolak')
-                                              : t('Hasil pemeriksaan')}
+                                              : application?.status ===
+                                                  'changes_requested'
+                                                ? t('Perubahan diminta')
+                                                : t('Hasil pemeriksaan')}
                                     </h3>
                                     <p>
                                         {application?.approved_at
@@ -509,6 +595,39 @@
                     </aside>
                 </div>
             </div>
+            {#if reviewHistory.length}<section
+                    class="application-panel portal-review-history"
+                >
+                    <h2>{t('Riwayat pengajuan')}</h2>
+                    <ol>
+                        {#each reviewHistory as review (review.id)}<li>
+                                <strong
+                                    >{t(
+                                        (
+                                            {
+                                                submitted: 'Pengajuan dikirim',
+                                                resubmitted:
+                                                    'Perbaikan dikirim',
+                                                approve: 'Disetujui',
+                                                reject: 'Ditolak',
+                                                request_changes:
+                                                    'Perubahan diminta',
+                                                reopened:
+                                                    'Pengajuan dibuka kembali',
+                                            } as Record<string, string>
+                                        )[review.action] ?? review.action,
+                                    )}</strong
+                                >
+                                <p>
+                                    {t('Versi')}
+                                    {review.application_version} · {date(
+                                        review.created_at,
+                                    )}
+                                </p>
+                                {#if review.reason}<p>{review.reason}</p>{/if}
+                            </li>{/each}
+                    </ol>
+                </section>{/if}
         {:else}
             <div class="overview-grid">
                 <section
@@ -547,11 +666,13 @@
                     <h2 id="next-title">
                         {!application
                             ? t('Lengkapi data usaha Anda.')
-                            : application.status === 'pending'
-                              ? t('Tunggu hasil pemeriksaan.')
-                              : application.status === 'rejected'
-                                ? t('Hubungi tim Siwride.')
-                                : t('Akun siap. Fitur segera hadir.')}
+                            : application.status === 'changes_requested'
+                              ? t('Perbaiki bagian yang ditandai')
+                              : application.status === 'pending'
+                                ? t('Tunggu hasil pemeriksaan.')
+                                : application.status === 'rejected'
+                                  ? t('Hubungi tim Siwride.')
+                                  : t('Akun siap. Fitur segera hadir.')}
                     </h2>
                     {#if !application}
                         <p>
@@ -562,6 +683,18 @@
                         <Link href={register.url()} class="primary-action"
                             >{t('Lengkapi pengajuan')}<ArrowRight
                                 size={17}
+                                aria-hidden="true"
+                            /></Link
+                        >
+                    {:else if application.status === 'changes_requested'}
+                        <p>
+                            {t(
+                                'Admin meminta perbaikan. Perbarui hanya bagian yang ditandai lalu kirim ulang pengajuan.',
+                            )}
+                        </p>
+                        <Link href={applicationRoute.url()} class="next-link"
+                            >{t('Lihat perbaikan yang diminta')}<ArrowRight
+                                size={16}
                                 aria-hidden="true"
                             /></Link
                         >
@@ -642,7 +775,10 @@
                                 ? t('Pengajuan dikirim')
                                 : t('Lengkapi pengajuan')}<small
                                 >{application
-                                    ? date(application.created_at)
+                                    ? date(
+                                          application.submitted_at ??
+                                              application.created_at,
+                                      )
                                     : t('Langkah Anda berikutnya')}</small
                             >
                         </div>
@@ -901,6 +1037,20 @@
         box-shadow:
             0 3px 8px #1d35470a,
             0 12px 28px #1d35470d;
+    }
+    .requested-corrections,
+    .portal-review-history ol {
+        padding-left: 20px;
+        margin: 20px 0;
+    }
+    .requested-corrections li,
+    .portal-review-history li {
+        padding: 12px 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    .portal-review-history {
+        margin-top: 24px;
     }
     .application-page {
         display: grid;

@@ -24,16 +24,21 @@ class StorePartnerApplicationRequest extends FormRequest
     /** @return array<string, mixed> */
     public function rules(): array
     {
+        return self::applicationRules();
+    }
+
+    public static function applicationRules(?Partner $partner = null): array
+    {
         $document = ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'extensions:pdf,jpg,jpeg,png', 'max:5120'];
 
         return [
             'type' => ['bail', 'required', 'string', Rule::in([Partner::TYPE_TRAVEL])],
             'name' => ['required', 'string', 'max:255'],
-            'email' => ['bail', 'required', 'string', 'email', 'max:255', Rule::unique(Partner::class)],
-            'phone' => ['bail', 'required', 'string', 'max:50', 'regex:/^[1-9][0-9]{7,14}$/', Rule::unique(Partner::class), function (string $attribute, mixed $value, \Closure $fail): void {
+            'email' => ['bail', 'required', 'string', 'email', 'max:255', Rule::unique(Partner::class)->ignore($partner?->id)],
+            'phone' => ['bail', 'required', 'string', 'max:50', 'regex:/^[1-9][0-9]{7,14}$/', Rule::unique(Partner::class)->ignore($partner?->id), function (string $attribute, mixed $value, \Closure $fail) use ($partner): void {
                 // ponytail: Scan legacy phone formats for now; add an indexed normalized column when partner volume grows.
-                foreach (Partner::select('phone')->cursor() as $partner) {
-                    if (Partner::normalizePhone($partner->phone) === $value) {
+                foreach (Partner::select('phone')->when($partner, fn ($query) => $query->whereKeyNot($partner->id))->cursor() as $existing) {
+                    if (Partner::normalizePhone($existing->phone) === $value) {
                         $fail('Nomor WhatsApp sudah terdaftar.');
                         break;
                     }
