@@ -113,6 +113,7 @@ class CustomerTransferBookingService
             'booking_code' => $this->generateBookingCode(),
             'order_number' => 'ORD'.now()->format('Ymd').strtoupper(Str::random(4)),
             'customer_id' => $customer->id,
+            'chat_conversation_id' => $isReturnTrip ? null : ($data['chat_conversation_id'] ?? null),
             'customer_name' => $data['customer_name'],
             'customer_phone' => $data['customer_phone'] ?? null,
             'customer_email' => $data['email'],

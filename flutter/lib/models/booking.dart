@@ -14,6 +14,8 @@ class BookingDraft {
     required this.isRoundTrip,
     this.returnDate,
     this.returnTime,
+    this.chatConversationId,
+    this.chatSignature,
   });
 
   final String service;
@@ -31,6 +33,8 @@ class BookingDraft {
   final bool isRoundTrip;
   final DateTime? returnDate;
   final String? returnTime;
+  final String? chatConversationId;
+  final String? chatSignature;
 
   String get tripType => isRoundTrip ? 'round_trip' : 'one_way';
 }

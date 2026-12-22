@@ -50,7 +50,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->statefulApi();
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['sandbox_secret_key', 'production_secret_key']);
+        $exceptions->dontFlash(['sandbox_secret_key', 'production_secret_key', 'chat_api_key', 'chat_fallback_api_key']);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request): bool => $request->is('api/*') || $request->expectsJson(),

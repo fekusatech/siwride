@@ -2,9 +2,12 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\ChatConversation;
 use App\Models\Setting;
+use App\Models\User;
 use App\Models\VehicleCategory;
 use App\Models\Zone;
+use App\Services\Chat\ChatSettings;
 use App\Services\DisplayCurrency;
 use App\Services\SiteSettings;
 use Illuminate\Http\Request;
@@ -46,6 +49,9 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'name' => config('app.name'),
+            'chatWaitingCount' => fn () => $request->is('admin/*') && $request->user() instanceof User && $request->user()->isAdmin() && app(ChatSettings::class)->get('chat_enabled')
+                ? ChatConversation::where('status', 'waiting_human')->count()
+                : 0,
             'currency' => app(DisplayCurrency::class)->context($request->session()->get('display_currency', 'IDR')),
             'auth' => [
                 'user' => $request->user(),

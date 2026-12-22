@@ -6,6 +6,7 @@ import '../services/auth_controller.dart';
 import '../services/customer_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'chat_page.dart';
 import 'login_page.dart';
 import 'payment_webview_page.dart';
 import 'public_information_page.dart';
@@ -99,6 +100,14 @@ class _AccountPageState extends State<AccountPage> {
       appBar: AppBar(
         title: const Text('Account'),
         actions: [
+          IconButton(
+            tooltip: 'Chat with us',
+            icon: const Icon(Icons.chat_bubble_outline),
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => ChatPage(auth: widget.auth)),
+            ),
+          ),
           IconButton(
             tooltip: 'About & support',
             icon: const Icon(Icons.info_outline),

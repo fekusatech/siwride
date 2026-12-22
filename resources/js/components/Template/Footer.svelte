@@ -1,4 +1,5 @@
 <script lang="ts">
+    import ChatWidget from '@/components/Chat/ChatWidget.svelte';
     import { page } from '@inertiajs/svelte';
     const settings = $derived(page.props.settings as any);
 </script>
@@ -299,3 +300,5 @@
         <path d="M50,1 a49,49 0 0,1 0,98 a49,49 0 0,1 0,-98" />
     </svg>
 </a>
+
+<ChatWidget />

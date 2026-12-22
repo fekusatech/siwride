@@ -13,11 +13,13 @@ class VehiclePage extends StatefulWidget {
     required this.draft,
     required this.vehicles,
     this.auth,
+    this.initialVehicleId,
     super.key,
   });
 
   final BookingDraft draft;
   final AuthController? auth;
+  final int? initialVehicleId;
   final List<VehicleCategory> vehicles;
 
   @override
@@ -25,7 +27,9 @@ class VehiclePage extends StatefulWidget {
 }
 
 class _VehiclePageState extends State<VehiclePage> {
-  int _selectedIndex = 0;
+  late int _selectedIndex = widget.vehicles
+      .indexWhere((vehicle) => vehicle.id == widget.initialVehicleId)
+      .clamp(0, widget.vehicles.length);
 
   @override
   Widget build(BuildContext context) => Scaffold(

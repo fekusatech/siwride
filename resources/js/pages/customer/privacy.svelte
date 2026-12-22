@@ -56,6 +56,10 @@
                         </div>
 
                         <div class="legal-text-block">
+                            <h4 class="mb-3">Live chat</h4>
+                            <p class="mb-4">
+                                If you use live chat, Siwride stores the conversation and any contact information you choose to provide. Our AI assistant uses the configured AI provider (Groq or Anthropic) to process chat messages and answer questions. Authorized Siwride staff may read and respond to your conversation. Siwride retains chat records for up to {settings?.chat_retention_days ?? 180} days. Please do not share payment card details in chat.
+                            </p>
                             {#if settings?.privacy_content}
                                 {@html settings.privacy_content}
                             {:else}

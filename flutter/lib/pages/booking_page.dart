@@ -13,7 +13,29 @@ import '../widgets/location_field.dart';
 import 'vehicle_page.dart';
 
 class BookingPage extends StatefulWidget {
-  const BookingPage({super.key, this.initialService, this.auth});
+  const BookingPage({super.key, this.initialService, this.auth, this.prefill});
+
+  final Uri? prefill;
+
+  static bool canPrefill(Uri uri) {
+    final fields = uri.queryParameters;
+    for (final side in ['pickup', 'dropoff']) {
+      final label = fields[side];
+      final lat = double.tryParse(fields['${side}_lat'] ?? '');
+      final lng = double.tryParse(fields['${side}_lng'] ?? '');
+      if (label == null ||
+          label.isEmpty ||
+          lat == null ||
+          lng == null ||
+          !lat.isFinite ||
+          !lng.isFinite ||
+          lat.abs() > 90 ||
+          lng.abs() > 180) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   final String? initialService;
   final AuthController? auth;
@@ -52,6 +74,56 @@ class _BookingPageState extends State<BookingPage> {
       latitude: -8.7488,
       longitude: 115.1670,
     );
+    final prefill = widget.prefill;
+    if (prefill != null && BookingPage.canPrefill(prefill)) {
+      final fields = prefill.queryParameters;
+      LocationSuggestion location(String side) => LocationSuggestion(
+        name: fields[side]!,
+        address: fields[side]!,
+        latitude: double.parse(fields['${side}_lat']!),
+        longitude: double.parse(fields['${side}_lng']!),
+      );
+      _pickup = location('pickup');
+      _dropoff = location('dropoff');
+      _pickupController.text = _pickup!.displayText;
+      _dropoffController.text = _dropoff!.displayText;
+      _isRoundTrip = fields['trip_type'] == 'round_trip';
+      _passengers = (int.tryParse(fields['passengers'] ?? '') ?? 2).clamp(
+        1,
+        16,
+      );
+      _date = _prefillDate(fields['date']);
+      _returnDate = _prefillDate(fields['return_date']);
+      _time = _prefillTime(fields['time']);
+      _returnTime = _prefillTime(fields['return_time']);
+    }
+  }
+
+  DateTime? _prefillDate(String? value) {
+    final date = DateTime.tryParse(value ?? '');
+    final today = DateUtils.dateOnly(DateTime.now());
+    if (date == null ||
+        date.isBefore(today) ||
+        date.isAfter(today.add(const Duration(days: 365)))) {
+      return null;
+    }
+    return date;
+  }
+
+  TimeOfDay? _prefillTime(String? value) {
+    final parts = value?.split(':');
+    if (parts == null || parts.length != 2) return null;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null ||
+        minute == null ||
+        hour < 0 ||
+        hour > 23 ||
+        minute < 0 ||
+        minute > 59) {
+      return null;
+    }
+    return TimeOfDay(hour: hour, minute: minute);
   }
 
   @override
@@ -95,6 +167,7 @@ class _BookingPageState extends State<BookingPage> {
                 LocationField(
                   api: _api,
                   controller: _dropoffController,
+                  initialSelection: _dropoff,
                   label: 'Drop-off location',
                   icon: Icons.location_on_outlined,
                   onSelected: (suggestion) => _dropoff = suggestion,
@@ -412,12 +485,17 @@ class _BookingPageState extends State<BookingPage> {
               time: formatTimeOfDay(_time!),
               passengers: _passengers,
               isRoundTrip: _isRoundTrip,
+              chatConversationId: widget.prefill?.queryParameters['c'],
+              chatSignature: widget.prefill?.queryParameters['chat_signature'],
               returnDate: _returnDate,
               returnTime: _returnTime == null
                   ? null
                   : formatTimeOfDay(_returnTime!),
             ),
             vehicles: vehicles,
+            initialVehicleId: int.tryParse(
+              widget.prefill?.queryParameters['vehicle_category_id'] ?? '',
+            ),
           ),
         ),
       );

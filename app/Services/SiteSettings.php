@@ -181,7 +181,7 @@ class SiteSettings
             ],
         ];
 
-        $settings = Setting::values($defaults);
+        $settings = array_diff_key(Setting::values($defaults), array_flip(['chat_custom_knowledge', 'chat_extra_instructions']));
 
         // Decode JSON arrays if they are strings
         $jsonKeys = ['our_services', 'popular_destinations', 'why_choose_us_features', 'customer_testimonials', 'faq_items', 'booking_extras'];

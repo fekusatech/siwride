@@ -25,6 +25,8 @@ class StoreBookingRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'chat_conversation_id' => ['nullable', 'ulid'],
+            'chat_signature' => ['nullable', 'string', 'size:64'],
             'customer_name' => ['required', 'string', 'min:3', 'max:100'],
             'email' => ['required', 'email', 'max:100'],
             'customer_phone' => ['nullable', 'string', 'max:20'],

@@ -21,6 +21,7 @@ use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\TrackingController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Auth\CustomerAuthController as CustomerPasswordController;
+use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CustomerOrderController;
 use App\Http\Controllers\DriverServiceBookingController;
 use App\Http\Controllers\PublicPromoController;
@@ -44,6 +45,17 @@ Route::prefix('v1')->group(function () {
     Route::post('/app/check-version', [AppVersionController::class, 'check']);
 
     Route::prefix('customer')->group(function () {
+        Route::prefix('chat')->name('api.customer.chat.')->middleware('throttle:120,1')->group(function () {
+            Route::get('config', [ChatController::class, 'config'])->name('config');
+            Route::post('messages', [ChatController::class, 'store'])->name('messages.store');
+            Route::get('conversations/{conversation}', [ChatController::class, 'show'])->name('conversations.show');
+            Route::post('conversations/{conversation}/contact', [ChatController::class, 'contact'])->name('conversations.contact');
+            Route::post('conversations/{conversation}/handover', [ChatController::class, 'handover'])->name('conversations.handover');
+            Route::post('conversations/{conversation}/close', [ChatController::class, 'close'])->name('conversations.close');
+            Route::post('messages/{message}/rating', [ChatController::class, 'rating'])->name('messages.rating');
+            Route::post('messages/{message}/link-click', [ChatController::class, 'linkClick'])->name('messages.link-click');
+        });
+
         Route::middleware('throttle:60,1')->group(function () {
             Route::get('/catalog', CustomerCatalogController::class);
             Route::get('/locations', CustomerLocationController::class);

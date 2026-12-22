@@ -50,6 +50,11 @@
             trip_type?: string;
             return_date?: string;
             return_time?: string;
+            vehicle_category_id?: number | null;
+            pickup_lat?: string;
+            pickup_lng?: string;
+            dropoff_lat?: string;
+            dropoff_lng?: string;
         };
         vehicleCategories: VehicleCategory[];
         allVehicleCategories: VehicleCategory[];
@@ -71,10 +76,16 @@
 
     let pickupAddress = $state<string>('');
     let dropoffAddress = $state<string>('');
-    let pickupLat = $state<number | null>(null);
-    let pickupLng = $state<number | null>(null);
-    let dropoffLat = $state<number | null>(null);
-    let dropoffLng = $state<number | null>(null);
+    function prefillCoordinate(value: string | undefined, limit: number): number | null {
+        if (value === undefined || value === null || value === '') return null;
+        const coordinate = Number(value);
+        return Number.isFinite(coordinate) && Math.abs(coordinate) <= limit ? coordinate : null;
+    }
+
+    let pickupLat = $state<number | null>(prefillCoordinate(prefill.pickup_lat, 90));
+    let pickupLng = $state<number | null>(prefillCoordinate(prefill.pickup_lng, 180));
+    let dropoffLat = $state<number | null>(prefillCoordinate(prefill.dropoff_lat, 90));
+    let dropoffLng = $state<number | null>(prefillCoordinate(prefill.dropoff_lng, 180));
 
     // Compute minimum time based on current time + buffer
     const minTime = $derived.by(() => {
@@ -346,7 +357,7 @@
 
     // ── Selection & trip editor ─────────────────────────────────
     let editorOpen = $state(!pickup || !dropoff || !date);
-    let selectedId = $state<number | null>(null);
+    let selectedId = $state<number | null>(prefill.vehicle_category_id ?? null);
     let tripEl = $state<HTMLElement | null>(null);
 
     // Cheapest first once prices arrive; unpriced categories keep their place at the end.

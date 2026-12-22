@@ -16,6 +16,7 @@ class Order extends Model
         'booking_code',
         'order_number',
         'customer_id',
+        'chat_conversation_id',
         'rs_schedule_id',
         'customer_name',
         'customer_phone',

@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\TourPackage;
 use App\Models\VehicleCategory;
 use App\Services\BookingExtras;
+use App\Services\Chat\ChatAttribution;
 use App\Services\CustomerBookingAccess;
 use App\Services\CustomerOrderPaymentService;
 use App\Services\CustomerTransferBookingService;
@@ -57,6 +58,13 @@ class CustomerOrderController extends Controller
      */
     public function index(Request $request): Response
     {
+        if ($request->query('ref') === 'chat') {
+            $conversation = app(ChatAttribution::class)->resolve($request->query('c'), $request->query('chat_signature'), 'web');
+            if ($conversation !== null) {
+                $request->session()->put('chat_booking_attribution', ['id' => $conversation, 'signature' => $request->query('chat_signature')]);
+            }
+        }
+
         $passengers = (int) $request->input('passengers', 1);
 
         // Filter vehicle categories by passenger capacity
@@ -80,6 +88,11 @@ class CustomerOrderController extends Controller
                 'trip_type' => $request->input('trip_type', 'one_way'),
                 'return_date' => $request->input('return_date', ''),
                 'return_time' => $request->input('return_time', ''),
+                'vehicle_category_id' => $request->integer('vehicle_category_id') ?: null,
+                'pickup_lat' => $request->query('pickup_lat'),
+                'pickup_lng' => $request->query('pickup_lng'),
+                'dropoff_lat' => $request->query('dropoff_lat'),
+                'dropoff_lng' => $request->query('dropoff_lng'),
             ],
             'vehicleCategories' => $vehicleCategories,
             'allVehicleCategories' => VehicleCategory::orderBy('price_per_km')->get(),
@@ -447,11 +460,15 @@ class CustomerOrderController extends Controller
         // Grand total — round-trip doubles both the base price and the extras
         $totalPrice = $isRoundTrip ? ($basePrice * 2 + $extrasTotal * 2) : $oneLegTotal;
 
+        $attribution = $request->session()->pull('chat_booking_attribution', []);
+        $chatConversation = app(ChatAttribution::class)->resolve($attribution['id'] ?? null, $attribution['signature'] ?? null, 'web');
+
         // ── Create outbound order ────────────────────────────────────────────
         $order = Order::create([
             'booking_code' => $bookingCode,
             'order_number' => $orderNumber,
             'customer_id' => $customer->id,
+            'chat_conversation_id' => $chatConversation,
             'customer_name' => $validated['customer_name'],
             'customer_phone' => $validated['customer_phone'] ?? null,
             'customer_email' => $validated['email'],

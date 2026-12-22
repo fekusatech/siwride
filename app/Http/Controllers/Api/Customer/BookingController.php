@@ -12,6 +12,7 @@ use App\Mail\PaymentReminderMail;
 use App\Models\ActivityBooking;
 use App\Models\DriverServiceBooking;
 use App\Models\Order;
+use App\Services\Chat\ChatAttribution;
 use App\Services\CustomerOrderPaymentService;
 use App\Services\CustomerTransferBookingService;
 use App\Services\OrderCancellationService;
@@ -47,6 +48,7 @@ class BookingController extends Controller
             }
         }
 
+        $data['chat_conversation_id'] = app(ChatAttribution::class)->resolve($data['chat_conversation_id'] ?? null, $data['chat_signature'] ?? null, 'app');
         $order = $this->bookings->create($data);
         $paymentUrl = null;
 

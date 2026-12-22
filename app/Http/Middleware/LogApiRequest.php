@@ -24,7 +24,7 @@ class LogApiRequest
             ApiLog::create([
                 'method' => $request->method(),
                 'path' => $request->path(),
-                'request_headers' => json_encode(Arr::except($request->headers->all(), ['authorization', 'cookie', 'idempotency-key'])),
+                'request_headers' => json_encode(Arr::except($request->headers->all(), ['authorization', 'cookie', 'idempotency-key', 'x-chat-visitor'])),
                 'request_body' => $isCustomerRequest ? '{}' : json_encode($request->except(['password', 'password_confirmation', 'token', 'current_password', 'new_password'])),
                 'response_body' => $isCustomerRequest ? '{}' : $response->getContent(),
                 'status_code' => $response->getStatusCode(),

@@ -2,8 +2,10 @@
 
 namespace App\Providers;
 
+use Anthropic\Client;
 use App\Models\ActivityBooking;
 use App\Models\DriverServiceBooking;
+use App\Services\Chat\ChatSettings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Date;
@@ -18,7 +20,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->singleton(Client::class, fn (): Client => new Client(apiKey: (string) app(ChatSettings::class)->credential('anthropic'), requestOptions: ['timeout' => 45.0], openTelemetry: false));
     }
 
     /**

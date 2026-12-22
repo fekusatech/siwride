@@ -1,5 +1,6 @@
 <script lang="ts">
     import { Link, page } from '@inertiajs/svelte';
+    import { index as liveChat } from '@/routes/admin/live-chat';
     import { onMount } from 'svelte';
     import { index as agencyApplications } from '@/actions/App/Http/Controllers/Admin/AgencyApplicationController';
     import { edit as dokuSettings } from '@/routes/admin/settings/doku';
@@ -183,6 +184,16 @@
                 <Link href="/admin/withdrawals" class="side-nav-link">
                     <span class="menu-icon"><i class="ti ti-cash"></i></span>
                     <span class="menu-text"> Withdrawals </span>
+                </Link>
+            </li>
+
+            <li class="side-nav-item">
+                <Link href={liveChat.url()} class="side-nav-link">
+                    <span class="menu-icon"><i class="ti ti-messages"></i></span>
+                    <span class="menu-text">Live Chat</span>
+                    {#if Number(page.props.waitingCount ?? page.props.chatWaitingCount ?? 0) > 0}
+                        <span class="badge bg-warning text-dark">{page.props.waitingCount ?? page.props.chatWaitingCount}</span>
+                    {/if}
                 </Link>
             </li>
 

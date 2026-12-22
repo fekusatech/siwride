@@ -4,6 +4,7 @@ use App\Http\Controllers\ActivityBookingController;
 use App\Http\Controllers\AppDownloadController;
 use App\Http\Controllers\Auth\PartnerAccountAuthController;
 use App\Http\Controllers\Auth\RegisteredDriverController;
+use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CustomerVehicleController;
 use App\Http\Controllers\Driver\DashboardController as DriverDashboardController;
 use App\Http\Controllers\Driver\DriverAuthController;
@@ -32,6 +33,17 @@ use App\Models\VehicleCategory;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Laravel\Fortify\Features;
+
+Route::prefix('chat')->name('chat.')->middleware('throttle:120,1')->group(function () {
+    Route::get('config', [ChatController::class, 'config'])->name('config');
+    Route::post('messages', [ChatController::class, 'store'])->name('messages.store');
+    Route::get('conversations/{conversation}', [ChatController::class, 'show'])->name('conversations.show');
+    Route::post('conversations/{conversation}/contact', [ChatController::class, 'contact'])->name('conversations.contact');
+    Route::post('conversations/{conversation}/handover', [ChatController::class, 'handover'])->name('conversations.handover');
+    Route::post('conversations/{conversation}/close', [ChatController::class, 'close'])->name('conversations.close');
+    Route::post('messages/{message}/rating', [ChatController::class, 'rating'])->name('messages.rating');
+    Route::post('messages/{message}/link-click', [ChatController::class, 'linkClick'])->name('messages.link-click');
+});
 
 Route::get('/', function () {
     $vehicleCategories = VehicleCategory::orderBy('id')->get();
@@ -204,6 +216,8 @@ Route::middleware('guest:customer')->group(function () {
 
 use App\Http\Controllers\Admin\AgencyApplicationController;
 use App\Http\Controllers\Admin\DokuSettingController;
+use App\Http\Controllers\Admin\LiveChatController;
+use App\Http\Controllers\Admin\LiveChatSettingController;
 use App\Http\Controllers\Admin\PackTierController;
 use App\Http\Controllers\Admin\RideSharing\CityController;
 use App\Http\Controllers\Admin\RideSharing\RouteController;
@@ -265,6 +279,22 @@ Route::get('/booking/{booking_code}/download-pdf', [CustomerOrderController::cla
 Route::get('/booking/{booking_code}', [CustomerOrderController::class, 'show'])->middleware(AuthorizeCustomerBooking::class.':booking')->name('booking.show');
 
 Route::middleware(['auth', AdminMiddleware::class])->group(function () {
+    Route::prefix('admin/live-chat')->name('admin.live-chat.')->group(function () {
+        Route::get('/', [LiveChatController::class, 'index'])->name('index');
+        Route::get('usage', [LiveChatController::class, 'usage'])->name('usage');
+        Route::get('settings', [LiveChatSettingController::class, 'edit'])->name('settings.edit');
+        Route::post('settings/test', [LiveChatSettingController::class, 'testProvider'])->middleware('throttle:5,1')->name('settings.test');
+        Route::put('settings', [LiveChatSettingController::class, 'update'])->name('settings.update');
+        Route::get('knowledge-preview', [LiveChatSettingController::class, 'knowledge'])->name('knowledge-preview');
+        Route::post('purge', [LiveChatSettingController::class, 'purge'])->name('purge');
+        Route::post('messages/{message}/flag', [LiveChatController::class, 'flag'])->name('flag');
+        Route::get('{conversation}', [LiveChatController::class, 'show'])->name('show');
+        Route::post('{conversation}/take-over', [LiveChatController::class, 'takeOver'])->name('take-over');
+        Route::post('{conversation}/messages', [LiveChatController::class, 'store'])->name('messages');
+        Route::post('{conversation}/return-to-ai', [LiveChatController::class, 'returnToAi'])->name('return-to-ai');
+        Route::post('{conversation}/close', [LiveChatController::class, 'close'])->name('close');
+    });
+
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
     Route::get('admin/profile', [ProfileController::class, 'edit'])->name('admin.profile');

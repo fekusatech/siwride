@@ -14,6 +14,20 @@ return [
     |
     */
 
+    'anthropic' => ['key' => env('ANTHROPIC_API_KEY')],
+    'groq' => ['key' => env('GROQ_API_KEY')],
+    'chat' => [
+        'model_prices' => [
+            'groq' => [
+                'openai/gpt-oss-20b' => ['input' => 0.075, 'cache_read' => 0.075, 'cache_write' => 0.075, 'output' => 0.30],
+                'openai/gpt-oss-120b' => ['input' => 0.15, 'cache_read' => 0.15, 'cache_write' => 0.15, 'output' => 0.60],
+            ],
+            'anthropic' => [
+                'claude-opus-5-5' => ['input' => 4, 'cache_read' => 0.20, 'cache_write' => 5, 'output' => 20],
+            ],
+        ],
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],
