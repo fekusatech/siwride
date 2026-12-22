@@ -21,8 +21,6 @@ class BookingDraftRequest {
     this.expectedTotal,
     this.returnDate,
     this.returnTime,
-    this.chatConversationId,
-    this.chatSignature,
   });
 
   final String customerName;
@@ -50,8 +48,6 @@ class BookingDraftRequest {
   final String tripType;
   final String? returnDate;
   final String? returnTime;
-  final String? chatConversationId;
-  final String? chatSignature;
 
   Map<String, dynamic> toJson() {
     return {
@@ -75,10 +71,6 @@ class BookingDraftRequest {
       if (expectedTotal != null) 'expected_total': expectedTotal,
       if (returnDate != null) 'return_date': returnDate,
       if (returnTime != null) 'return_time': returnTime,
-      if (chatConversationId != null && chatSignature != null) ...{
-        'chat_conversation_id': chatConversationId,
-        'chat_signature': chatSignature,
-      },
     };
   }
 }

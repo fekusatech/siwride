@@ -26,27 +26,8 @@ class ApiClient {
     if (authToken != null) 'Authorization': 'Bearer $authToken',
   };
 
-  Future<Map<String, dynamic>> get(
-    String path, {
-    Map<String, String>? query,
-    Map<String, String> headers = const {},
-  }) => _send(
-    () =>
-        _httpClient.get(_uri(path, query), headers: {..._headers, ...headers}),
-  );
-
-  Future<Map<String, dynamic>> postChat(
-    String path,
-    Map<String, dynamic> body,
-    String visitor,
-  ) => _send(
-    () => _httpClient.post(
-      _uri(path),
-      headers: {..._headers, 'X-Chat-Visitor': visitor},
-      body: jsonEncode(body),
-    ),
-    timeout: const Duration(seconds: 120),
-  );
+  Future<Map<String, dynamic>> get(String path, {Map<String, String>? query}) =>
+      _send(() => _httpClient.get(_uri(path, query), headers: _headers));
 
   static String newBookingKey() {
     final random = Random.secure();
@@ -84,12 +65,11 @@ class ApiClient {
   }
 
   Future<Map<String, dynamic>> _send(
-    Future<http.Response> Function() request, {
-    Duration timeout = const Duration(seconds: 15),
-  }) async {
+    Future<http.Response> Function() request,
+  ) async {
     final http.Response response;
     try {
-      response = await request().timeout(timeout);
+      response = await request().timeout(const Duration(seconds: 15));
     } on SocketException {
       throw ApiException('Could not reach the server. Check your connection.');
     } on HttpException {

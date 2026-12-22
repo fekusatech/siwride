@@ -309,8 +309,6 @@ class _CheckoutPageState extends State<CheckoutPage> {
           passengers: draft.passengers,
           vehicleCategoryId: widget.vehicle.id,
           tripType: draft.tripType,
-          chatConversationId: draft.chatConversationId,
-          chatSignature: draft.chatSignature,
           returnDate: draft.returnDate == null
               ? null
               : formatApiDate(draft.returnDate!),
