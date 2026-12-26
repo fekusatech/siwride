@@ -25,14 +25,14 @@ beforeEach(function () {
     $this->visitor = ['X-Chat-Visitor' => bin2hex(random_bytes(32))];
 });
 
-it('uses fallback for classification and subsequent answer, tracking its actual usage', function () {
+it('uses fallback for classification and subsequent answer, tracking its actual usage', function (string $route) {
     $reply = fn (string $text) => ['choices' => [['finish_reason' => 'stop', 'message' => ['content' => $text]]], 'usage' => ['prompt_tokens' => 100, 'completion_tokens' => 20]];
     Http::preventStrayRequests()->fake(['https://api.groq.com/openai/v1/chat/completions' => Http::sequence()
         ->push(['error' => ['code' => 'rate_limit_exceeded']], 429, ['Retry-After' => '30'])
         ->push($reply('ALLOW_SERVICES'))
         ->push($reply('We offer airport transfers.'))]);
 
-    $response = $this->postJson(route('chat.messages.store'), ['body' => 'What vehicles are available?'], $this->visitor)
+    $response = $this->postJson(route($route), ['body' => 'What vehicles are available?'], $this->visitor)
         ->assertOk()->assertJsonPath('messages.1.body', 'We offer airport transfers.');
     $message = ChatMessage::findOrFail($response->json('messages.1.id'));
     expect($message->model)->toBe('openai/gpt-oss-120b')
@@ -47,7 +47,7 @@ it('uses fallback for classification and subsequent answer, tracking its actual 
         ->and(isset($requests[1]['tools']))->toBeFalse()
         ->and($requests[2]['model'])->toBe('openai/gpt-oss-120b')
         ->and(isset($requests[2]['tools']))->toBeTrue();
-});
+})->with(['chat.messages.store', 'api.customer.chat.messages.store']);
 
 it('keeps completed tool results when an answer fails over', function () {
     Http::preventStrayRequests()->fake(['https://api.groq.com/openai/v1/chat/completions' => Http::sequence()
@@ -67,3 +67,20 @@ it('keeps completed tool results when an answer fails over', function () {
     Http::assertSent(fn (Request $request) => $request['model'] === 'openai/gpt-oss-120b'
         && collect($request['messages'])->contains(fn (array $entry) => ($entry['tool_call_id'] ?? null) === 'call_booking'));
 });
+
+it('recovers the first response without a second model call', function (string $route) {
+    Http::preventStrayRequests()->fake(['https://api.groq.com/openai/v1/chat/completions' => Http::sequence()
+        ->push(['choices' => [['finish_reason' => 'stop', 'message' => ['content' => 'ALLOW_SERVICES']]]])
+        ->push(['choices' => [['finish_reason' => 'stop', 'message' => ['content' => 'Airport transfers.']]]])]);
+    $headers = $this->visitor + ['Idempotency-Key' => bin2hex(random_bytes(16))];
+    $body = ['body' => 'What vehicles are available?'];
+    $url = route($route);
+    $first = $this->postJson($url, $body, $headers)->assertOk()->assertJsonPath('messages.1.body', 'Airport transfers.');
+    $id = $first->json('conversation.id');
+    $this->postJson($url, $body, $headers)->assertOk()->assertExactJson($first->json());
+    $this->postJson($url, ['body' => 'Other'], $headers)->assertConflict();
+    $this->getJson(route($route === 'chat.messages.store' ? 'api.customer.chat.conversations.show' : 'chat.conversations.show', $id), $headers)->assertNotFound();
+    expect(ChatMessage::whereConversationId($id)->count())->toBe(2)
+        ->and(ChatMessage::findOrFail($first->json('messages.1.id'))->model)->toBe('openai/gpt-oss-20b');
+    Http::assertSentCount(2);
+})->with(['chat.messages.store', 'api.customer.chat.messages.store']);

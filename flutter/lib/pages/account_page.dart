@@ -6,6 +6,7 @@ import '../services/auth_controller.dart';
 import '../services/customer_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/common.dart';
+import 'chat_page.dart';
 import 'login_page.dart';
 import 'payment_webview_page.dart';
 import 'public_information_page.dart';
@@ -99,6 +100,11 @@ class _AccountPageState extends State<AccountPage> {
       appBar: AppBar(
         title: const Text('Account'),
         actions: [
+          IconButton(
+            tooltip: 'Chat with Siwi',
+            icon: const SiwiAvatar(size: 32),
+            onPressed: () => ChatPage.open(context, widget.auth),
+          ),
           IconButton(
             tooltip: 'About & support',
             icon: const Icon(Icons.info_outline),
@@ -372,8 +378,9 @@ class _OrderCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             '${booking.date}, ${booking.time}',
-            style: Theme.of(context).textTheme.bodyMedium
-                ?.copyWith(fontSize: 12),
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(fontSize: 12),
           ),
           const SizedBox(height: 10),
           Row(

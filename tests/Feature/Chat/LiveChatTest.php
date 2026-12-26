@@ -51,6 +51,30 @@ it('blocks visitor writes when the channel is disabled', function () {
     $this->postJson(route('api.customer.chat.messages.store'), ['body' => 'Hello'], $this->visitor)->assertServiceUnavailable();
 });
 
+it('keeps mobile messages private through admin takeover and return to AI', function () {
+    Setting::setValue('chat_ai_enabled', 'true');
+    $customer = Customer::factory()->create();
+    $admin = User::factory()->create(['role' => 'admin']);
+    $headers = $this->visitor + ['Idempotency-Key' => bin2hex(random_bytes(16))];
+    $this->actingAs($customer, 'sanctum-customer');
+    $response = $this->postJson(route('api.customer.chat.messages.store'), ['body' => 'Halo', 'locale_hint' => 'id'], $headers)
+        ->assertOk()->assertJsonPath('messages.1.role', 'ai');
+    $id = $response->json('conversation.id');
+    $this->assertDatabaseHas('chat_conversations', ['id' => $id, 'channel' => 'app', 'customer_id' => $customer->id]);
+    $this->postJson(route('api.customer.chat.conversations.handover', $id), [], $this->visitor)
+        ->assertOk()->assertJsonPath('conversation.status', 'waiting_human');
+    $this->actingAs($admin, 'web')->post(route('admin.live-chat.take-over', $id))->assertRedirect();
+    $this->post(route('admin.live-chat.messages', $id), ['body' => 'Selamat pagi'])->assertRedirect();
+    $url = route('api.customer.chat.conversations.show', $id);
+    $this->getJson($url, $this->visitor)->assertOk()->assertJsonPath('conversation.status', 'human')
+        ->assertJsonFragment(['body' => 'Selamat pagi']);
+    $this->post(route('admin.live-chat.return-to-ai', $id))->assertRedirect();
+    $this->getJson($url, $this->visitor)->assertOk()->assertJsonPath('conversation.status', 'ai');
+    $this->actingAs(Customer::factory()->create(), 'sanctum-customer');
+    $this->getJson($url, $this->visitor)->assertNotFound();
+    $this->postJson(route('api.customer.chat.messages.store'), ['body' => 'Halo'], $headers)->assertNotFound();
+});
+
 it('requires the same customer to reopen an authenticated transcript', function () {
     $customer = Customer::factory()->create();
     $conversation = ChatConversation::factory()->create(['customer_id' => $customer->id, 'visitor_token_hash' => hash('sha256', $this->visitor['X-Chat-Visitor'])]);
@@ -182,7 +206,7 @@ it('stores provider credentials encrypted and runs a Groq chat with a tool', fun
     expect(app(ChatSettings::class)->get('chat_model'))->toBe('openai/gpt-oss-20b');
 });
 
-it('answers airport fare clarification and results in English without another provider call', function () {
+it('answers airport fare clarification and results in English without another provider call', function (string $choice) {
     Setting::setValue('chat_ai_enabled', 'true');
     app(ChatSettings::class)->storeCredential('groq', 'gsk_test_only');
     $this->getJson(route('chat.config'), ['Accept-Language' => 'id-ID'])->assertJsonPath('locale', 'en');
@@ -214,12 +238,18 @@ it('answers airport fare clarification and results in English without another pr
     $id = $first->json('conversation.id');
     $second = $this->postJson(route('chat.messages.store'), ['conversation_id' => $id, 'body' => 'To Jalan Akses Bandara'], $this->visitor)
         ->assertOk();
-    expect($second->json('messages.1.body'))->toContain('Reply with its name.', 'Bandar Udara Ngurah Rai');
-    $third = $this->postJson(route('chat.messages.store'), ['conversation_id' => $id, 'body' => 'Bandar Udara Ngurah Rai'], $this->visitor)
+    expect($second->json('messages.1.body'))->toContain('Reply with its number or name.', 'Bandar Udara Ngurah Rai');
+    $third = $this->postJson(route('chat.messages.store'), ['conversation_id' => $id, 'body' => $choice], $this->visitor)
         ->assertOk();
     expect($third->json('messages.1.body'))->toContain('Estimated fares', 'Standard Car: IDR 150,000');
-    Http::assertSentCount(6);
-});
+    $third->assertJsonPath('messages.1.links.0.kind', 'booking');
+    parse_str(parse_url($third->json('messages.1.links.0.url'), PHP_URL_QUERY), $fields);
+    expect($fields['pickup'])->toBe($location['name'])
+        ->and((float) $fields['dropoff_lat'])->toBe($destination['lat'])
+        ->and($fields['c'])->toBe($id)
+        ->and($fields['chat_signature'])->toBe(hash_hmac('sha256', $id, config('app.key')));
+    Http::assertSentCount($choice === '1' ? 4 : 6);
+})->with(['1', 'Bandar Udara Ngurah Rai']);
 
 it('denies out of scope and invalid classifier responses before sending knowledge or tools', function (string $body, string $decision) {
     Setting::setValue('chat_ai_enabled', 'true');
@@ -250,6 +280,29 @@ it('answers exact greetings locally without using the provider', function () {
     expect($reply->input_tokens)->toBe(0)->and((float) $reply->cost_usd)->toBe(0.0);
     Http::assertNothingSent();
 });
+
+it('pairs a short route reply with the last pickup question on both channels', function (string $route) {
+    Setting::setValue('chat_ai_enabled', 'true');
+    app(ChatSettings::class)->storeCredential('groq', 'gsk_test_only');
+    $question = 'Could you let me know the pickup location and where you will be dropping off?';
+    $reply = 'sanur beach and mertasari beach';
+    $sequence = Http::sequence();
+    foreach (['ALLOW_QUOTE', $question, 'ALLOW_QUOTE', 'How many passengers?'] as $text) {
+        $sequence->push(['choices' => [['finish_reason' => 'stop', 'message' => ['content' => $text]]]]);
+    }
+    Http::preventStrayRequests()->fake(['https://api.groq.com/openai/v1/chat/completions' => $sequence]);
+    $first = $this->postJson(route($route), ['body' => 'How much is an airport transfer?'], $this->visitor)->assertOk();
+    $this->postJson(route($route), ['conversation_id' => $first->json('conversation.id'), 'body' => $reply], $this->visitor)
+        ->assertOk()->assertJsonPath('messages.1.body', 'How many passengers?');
+
+    $requests = Http::recorded()->pluck(0);
+    $context = json_decode($requests[2]['messages'][1]['content'], true, flags: JSON_THROW_ON_ERROR);
+    expect($context['prompted_by'])->toBe($question)
+        ->and($context['reply'])->toBe($reply)
+        ->and($context['previous'][0]['body'])->toBe('How much is an airport transfer?')
+        ->and($requests[3]['messages'][2]['content'])->toBe($question)
+        ->and($requests[3]['messages'][3]['content'])->toContain($reply);
+})->with(['chat.messages.store', 'api.customer.chat.messages.store']);
 
 it('sends smaller quote knowledge after the scope check', function () {
     Setting::setValue('chat_ai_enabled', 'true');
@@ -386,4 +439,34 @@ it('keeps the human conversation intact when AI resumes', function () {
         ->assertOk()->assertJsonPath('conversation.status', 'ai')
         ->assertJsonPath('messages.1.body', 'Where are you travelling from Kuta Beach?');
     Http::assertSent(fn ($request) => isset($request['tools']) && str_contains(json_encode($request['messages']), 'We can pick you up at Kuta Beach.'));
+});
+
+it('lists and searches only this guest history and keeps multiple conversations active', function (string $prefix) {
+    Setting::setValue('chat_ai_enabled', 'true');
+    $send = route($prefix.'messages.store');
+    $list = route($prefix.'conversations.index');
+    $first = $this->postJson($send, ['body' => 'Hello'], $this->visitor)->assertOk()->json('conversation.id');
+    $second = $this->postJson($send, ['body' => 'Thanks', 'new_conversation' => true], $this->visitor)->assertOk()->json('conversation.id');
+    expect($second)->not->toBe($first);
+    $this->getJson($list, $this->visitor)->assertOk()->assertJsonCount(2, 'items')->assertJsonPath('items.0.group', 'today');
+    $this->getJson($list.'?q=Hello', $this->visitor)->assertJsonCount(1, 'items')->assertJsonPath('items.0.title', 'Hello');
+    $this->getJson($list, ['X-Chat-Visitor' => bin2hex(random_bytes(32))])->assertJsonCount(0, 'items');
+    $this->postJson($send, ['body' => 'Hi', 'conversation_id' => $first], $this->visitor)->assertJsonPath('conversation.id', $first);
+    $this->postJson(route($prefix.'conversations.close', $first), [], $this->visitor)->assertOk();
+    $this->getJson(route($prefix.'conversations.show', $first), $this->visitor)->assertJsonPath('conversation.read_only', true)->assertJsonCount(4, 'messages');
+})->with(['chat.', 'api.customer.chat.']);
+
+it('limits cross-channel history to the owner and denies cross-channel writes', function () {
+    $owner = Customer::factory()->create();
+    $chat = ChatConversation::factory()->create(['customer_id' => $owner->id, 'channel' => 'web', 'last_message_at' => now()->subDays(10)]);
+    ChatMessage::factory()->for($chat, 'conversation')->create(['role' => 'visitor', 'body' => 'My old trip']);
+    $list = route('api.customer.chat.conversations.index');
+    $show = route('api.customer.chat.conversations.show', $chat);
+    $this->actingAs($owner, 'sanctum-customer');
+    $this->getJson($list, $this->visitor)->assertOk()->assertJsonPath('items.0.group', 'older')->assertJsonPath('items.0.closed', true);
+    $this->getJson($show, $this->visitor)->assertOk()->assertJsonPath('conversation.read_only', true)->assertJsonPath('messages.0.body', 'My old trip');
+    $this->postJson(route('api.customer.chat.conversations.close', $chat), [], $this->visitor)->assertNotFound();
+    $this->actingAs(Customer::factory()->create(), 'sanctum-customer');
+    $this->getJson($list, $this->visitor)->assertJsonCount(0, 'items');
+    $this->getJson($show, $this->visitor)->assertNotFound();
 });

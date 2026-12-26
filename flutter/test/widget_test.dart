@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:siwride_customer/main.dart';
+import 'package:siwride_customer/pages/chat_page.dart';
 import 'package:siwride_customer/pages/service_booking_page.dart';
 import 'package:siwride_customer/services/api_client.dart';
 import 'package:siwride_customer/widgets/common.dart';
@@ -23,6 +24,11 @@ void main() {
 
     expect(find.text('Your Bali ride,\nready when you are.'), findsOneWidget);
     expect(find.text('Airport transfer'), findsOneWidget);
+    final launcher = tester.widget<FloatingActionButton>(
+      find.byType(FloatingActionButton),
+    );
+    expect(launcher.child, isA<SiwiAvatar>());
+    expect(launcher.tooltip, 'Open chat with Siwi');
 
     await tester.tap(find.byKey(const Key('bookRideButton')));
     await tester.pumpAndSettle();

@@ -46,38 +46,53 @@ class ChatController extends Controller
         $token = $this->token($request);
         $data = $request->validate([
             'conversation_id' => ['nullable', 'ulid'],
+            'new_conversation' => ['sometimes', 'boolean'],
             'body' => ['required', 'string', 'max:1000'],
             'page' => ['nullable', 'string', 'max:255'],
             'locale_hint' => ['nullable', Rule::in(['en', 'id'])],
             'recaptcha_token' => ['nullable', 'string'],
         ]);
         $keys = ['chat:minute:'.$token => [10, 60], 'chat:hour:'.$token => [60, 3600], 'chat:ip:'.$this->ipHash($request) => [100, 3600]];
-        foreach ($keys as $key => [$limit, $seconds]) {
-            abort_if(RateLimiter::tooManyAttempts($key, $limit), 429);
+        $key = $request->header('Idempotency-Key');
+        if ($key !== null) {
+            abort_unless(is_string($key) && preg_match('/^[A-Za-z0-9_-]{16,128}$/D', $key), 422, 'Invalid idempotency key.');
         }
+        $requestHash = $key === null ? null : hash('sha256', ($this->channel($request) === 'web' ? 'web:' : '').$token.':'.$key);
         $lock = Cache::lock('chat:send:'.$token, 300);
         abort_unless($lock->get(), 409, 'A message is already being processed.');
 
         try {
-            $conversation = $this->activeConversation($request, $data['conversation_id'] ?? null, $token);
-            $customer = $this->customer($request);
-            if (! $conversation) {
-                $conversation = ChatConversation::create([
-                    'channel' => $this->channel($request),
-                    'visitor_token_hash' => $token,
-                    'customer_id' => $customer?->id,
-                    'status' => 'ai',
-                    'locale' => $data['locale_hint'] ?? 'en',
-                    'ip_hash' => $this->ipHash($request),
-                    'user_agent' => Str::limit($request->userAgent() ?? '', 255, ''),
-                    'last_message_at' => now(),
-                ]);
+            if ($requestHash !== null) {
+                $previous = ChatMessage::where('request_hash', $requestHash)->first();
+                if ($previous) {
+                    $this->authorizeVisitor($request, $previous->conversation);
+                    abort_if($previous->body !== ChatAssistant::redact($data['body']), 409, 'Message already sent with another body.');
+
+                    return $this->payload($previous->conversation, 0);
+                }
             }
+            foreach ($keys as $key => [$limit, $seconds]) {
+                abort_if(RateLimiter::tooManyAttempts($key, $limit), 429);
+            }
+            $conversation = ($data['new_conversation'] ?? false) ? null : $this->activeConversation($request, $data['conversation_id'] ?? null, $token);
+            $customer = $this->customer($request);
             foreach ($keys as $key => [$limit, $seconds]) {
                 RateLimiter::hit($key, $seconds);
             }
 
-            $message = DB::transaction(function () use ($conversation, $data, $customer) {
+            $message = DB::transaction(function () use ($conversation, $data, $customer, $request, $token, $requestHash) {
+                if (! $conversation) {
+                    $conversation = ChatConversation::create([
+                        'channel' => $this->channel($request),
+                        'visitor_token_hash' => $token,
+                        'customer_id' => $customer?->id,
+                        'status' => 'ai',
+                        'locale' => $data['locale_hint'] ?? 'en',
+                        'ip_hash' => $this->ipHash($request),
+                        'user_agent' => Str::limit($request->userAgent() ?? '', 255, ''),
+                        'last_message_at' => now(),
+                    ]);
+                }
                 $locked = ChatConversation::query()->lockForUpdate()->findOrFail($conversation->id);
                 abort_if($locked->status === 'closed', 409);
                 $locked->update([
@@ -90,12 +105,13 @@ class ChatController extends Controller
 
                 return $locked->messages()->create([
                     'role' => 'visitor',
+                    'request_hash' => $requestHash,
                     'body' => ChatAssistant::redact($data['body']),
                     'in_api_history' => false,
                 ]);
             });
 
-            $conversation->refresh();
+            $conversation = $message->conversation;
             if ($conversation->status === 'ai') {
                 if (! $this->settings->get('chat_ai_enabled') || ! $this->assistant->budgetAvailable()) {
                     $this->tools->run('request_human', ['reason' => 'cannot_answer', 'summary' => 'AI unavailable. Visitor needs assistance.'], $conversation, $request);
@@ -110,10 +126,61 @@ class ChatController extends Controller
         }
     }
 
+    public function index(Request $request): JsonResponse
+    {
+        abort_unless($this->enabled($request), 503);
+        $token = $this->token($request);
+        $customer = $this->customer($request);
+        $data = $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'q' => ['nullable', 'string', 'max:100'],
+        ]);
+        $query = ChatConversation::query()
+            ->select(['id', 'channel', 'status', 'last_message_at'])
+            ->addSelect(['title' => ChatMessage::select('body')->whereColumn('conversation_id', 'chat_conversations.id')
+                ->where('role', 'visitor')->oldest('id')->limit(1)])
+            ->whereNotNull('last_message_at');
+        if ($customer) {
+            $query->where('customer_id', $customer->id);
+        } else {
+            $query->whereNull('customer_id')->where('visitor_token_hash', $token)->where('channel', $this->channel($request));
+        }
+        if (filled($data['q'] ?? null)) {
+            $term = addcslashes($data['q'], '\\%_');
+            $query->whereHas('messages', fn ($messages) => $messages->where('body', 'like', '%'.$term.'%'));
+        }
+        $chats = $query->latest('last_message_at')->latest('id')->simplePaginate(20);
+        $today = now('Asia/Makassar')->startOfDay();
+
+        return response()->json([
+            'items' => $chats->map(function (ChatConversation $chat) use ($today): array {
+                $date = $chat->last_message_at->copy()->timezone('Asia/Makassar');
+
+                return [
+                    'id' => $chat->id,
+                    'title' => Str::limit(Str::squish($chat->title ?? ''), 70),
+                    'channel' => $chat->channel,
+                    'date' => $date->toDateString(),
+                    'group' => match (true) {
+                        $date->gte($today) => 'today',
+                        $date->gte($today->copy()->subDay()) => 'yesterday',
+                        $date->gte($today->copy()->subDays(7)) => 'week',
+                        default => 'older',
+                    },
+                    'closed' => $chat->status === 'closed' || $date->lt(now()->subDay()),
+                ];
+            }),
+            'more' => $chats->hasMorePages(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
     public function show(Request $request, ChatConversation $conversation): JsonResponse
     {
-        $this->authorizeVisitor($request, $conversation);
+        $this->authorizeVisitor($request, $conversation, true);
         $data = $request->validate(['after' => ['nullable', 'integer', 'min:0']]);
+        if ($conversation->channel !== $this->channel($request)) {
+            return $this->payload($conversation, 0, true);
+        }
         $this->expire($conversation);
         $this->waitingTimeout($conversation);
 
@@ -202,10 +269,16 @@ class ChatController extends Controller
         return hash_hmac('sha256', $request->ip() ?? '', (string) config('app.key'));
     }
 
-    private function authorizeVisitor(Request $request, ChatConversation $conversation): void
+    private function authorizeVisitor(Request $request, ChatConversation $conversation, bool $read = false): void
     {
-        abort_unless(hash_equals($conversation->visitor_token_hash, $this->token($request)) && $conversation->channel === $this->channel($request), 404);
-        abort_if($conversation->customer_id !== null && (int) $conversation->customer_id !== (int) $this->customer($request)?->id, 404);
+        $token = $this->token($request);
+        abort_unless($read || $conversation->channel === $this->channel($request), 404);
+        if ($conversation->customer_id !== null) {
+            abort_unless((int) $conversation->customer_id === (int) $this->customer($request)?->id, 404);
+
+            return;
+        }
+        abort_unless($conversation->channel === $this->channel($request) && hash_equals($conversation->visitor_token_hash, $token), 404);
     }
 
     private function activeConversation(Request $request, ?string $id, string $token): ?ChatConversation
@@ -254,11 +327,12 @@ class ChatController extends Controller
         });
     }
 
-    private function payload(ChatConversation $conversation, int $after): JsonResponse
+    private function payload(ChatConversation $conversation, int $after, bool $readOnly = false): JsonResponse
     {
         return response()->json([
             'conversation' => [
                 'id' => $conversation->id,
+                'read_only' => $readOnly || $conversation->status === 'closed',
                 'status' => $conversation->status,
                 'admin_online' => $this->settings->adminOnline(),
                 'assigned_admin_name' => $conversation->assignedAdmin ? Str::before($conversation->assignedAdmin->name, ' ') : null,
@@ -270,12 +344,12 @@ class ChatController extends Controller
                 'id' => $message->id,
                 'role' => $message->role,
                 'body' => $message->body,
-                'links' => $message->meta['links'] ?? [],
+                'links' => $readOnly ? [] : ($message->meta['links'] ?? []),
                 'sender_name' => $message->admin ? Str::before($message->admin->name, ' ') : null,
                 'created_at' => $message->created_at?->toIso8601String(),
-                'can_rate' => $message->role === 'ai',
+                'can_rate' => ! $readOnly && $message->role === 'ai',
                 'rating' => $message->rating,
             ]),
-        ]);
+        ])->header('Cache-Control', 'private, no-store');
     }
 }

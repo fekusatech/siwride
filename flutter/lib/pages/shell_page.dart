@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import '../widgets/update_dialog.dart';
 import 'account_page.dart';
 import 'booking_page.dart';
+import 'chat_page.dart';
 import 'home_page.dart';
 import 'trips_page.dart';
 import 'service_booking_page.dart';
@@ -99,6 +100,25 @@ class _ShellPageState extends State<ShellPage> {
     ];
 
     return Scaffold(
+      floatingActionButton: _selectedIndex == 0
+          ? FloatingActionButton(
+              backgroundColor: const Color(0xff1c1718),
+              shape: const CircleBorder(
+                side: BorderSide(color: Colors.white24),
+              ),
+              tooltip:
+                  WidgetsBinding
+                          .instance
+                          .platformDispatcher
+                          .locale
+                          .languageCode ==
+                      'id'
+                  ? 'Buka chat dengan Siwi'
+                  : 'Open chat with Siwi',
+              onPressed: () => ChatPage.open(context, widget.auth),
+              child: const SiwiAvatar(),
+            )
+          : null,
       body: IndexedStack(index: _selectedIndex, children: pages),
       bottomNavigationBar: Container(
         decoration: const BoxDecoration(

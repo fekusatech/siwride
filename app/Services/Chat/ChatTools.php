@@ -190,6 +190,9 @@ class ChatTools
 
     private function quote(array $input, ChatConversation $conversation): array
     {
+        if (isset($input['passengers']) && ($input['passengers'] < 1 || $input['passengers'] > 50)) {
+            return ['error' => 'invalid_passengers'];
+        }
         $key = 'chat:quote:'.$conversation->id;
         if (RateLimiter::tooManyAttempts($key, 10)) {
             return ['error' => 'too_many_attempts'];
@@ -202,7 +205,7 @@ class ChatTools
         $pickup = $this->resolveLocation($input['pickup'] ?? null, $input['pickup_place_id'] ?? null, $conversation);
         $dropoff = $this->resolveLocation($input['dropoff'] ?? null, $input['dropoff_place_id'] ?? null, $conversation);
         if (isset($pickup['error']) || isset($dropoff['error'])) {
-            return ['error' => 'location_not_found'];
+            return ['error' => 'location_not_found', 'side' => isset($pickup['error']) ? 'pickup' : 'dropoff'];
         }
         if (isset($pickup['candidates']) || isset($dropoff['candidates'])) {
             return ['status' => 'ambiguous', 'pickup_candidates' => $pickup['candidates'] ?? [], 'dropoff_candidates' => $dropoff['candidates'] ?? []];
@@ -214,14 +217,18 @@ class ChatTools
         }
         $vehicles = VehicleCategory::query()->whereIn('id', $estimate['prices']->pluck('id'))->get()->keyBy('id');
 
-        return ['status' => 'ok', 'pickup' => $pickup['name'], 'dropoff' => $dropoff['name'], 'distance_km' => $estimate['distance_km'], 'currency' => 'IDR', 'options' => $estimate['prices']->map(fn (array $price): array => [
+        $fields = ['pickup' => $pickup['name'], 'pickup_lat' => $pickup['lat'], 'pickup_lng' => $pickup['lng'],
+            'dropoff' => $dropoff['name'], 'dropoff_lat' => $dropoff['lat'], 'dropoff_lng' => $dropoff['lng'],
+            'passengers' => $input['passengers'] ?? null];
+
+        return ['status' => 'ok', 'booking_url' => $this->bookingUrl($conversation, $fields), 'pickup' => $pickup['name'], 'dropoff' => $dropoff['name'], 'distance_km' => $estimate['distance_km'], 'currency' => 'IDR', 'options' => $estimate['prices']->map(fn (array $price): array => [
             'vehicle_category_id' => $price['id'], 'name' => $vehicles[$price['id']]->title, 'max_passengers' => $vehicles[$price['id']]->passenger_capacity, 'price' => $this->pricing->priceForVehicle($estimate, $price['id']),
         ])->all(), 'note' => 'Final price is shown on the booking page.'];
     }
 
     private function bookingLink(array $input, ChatConversation $conversation): array
     {
-        $query = ['ref' => 'chat', 'c' => $conversation->id, 'chat_signature' => hash_hmac('sha256', $conversation->id, (string) config('app.key'))];
+        $query = [];
         $ignored = [];
         foreach (['pickup' => 'string|max:200', 'dropoff' => 'string|max:200', 'date' => 'date_format:Y-m-d|after_or_equal:'.now('Asia/Makassar')->toDateString(), 'time' => 'date_format:H:i', 'return_date' => 'date_format:Y-m-d|after_or_equal:'.now('Asia/Makassar')->toDateString(), 'return_time' => 'date_format:H:i', 'passengers' => 'integer|min:1|max:50', 'trip_type' => 'in:one_way,round_trip', 'vehicle_category_id' => 'integer|exists:vehicle_categories,id'] as $key => $rules) {
             if (! isset($input[$key])) {
@@ -247,7 +254,16 @@ class ChatTools
             }
         }
 
-        return ['status' => 'ok', 'url' => route('booking.airport-transfer', $query), 'ignored_fields' => $ignored];
+        return ['status' => 'ok', 'url' => $this->bookingUrl($conversation, $query), 'ignored_fields' => $ignored];
+    }
+
+    private function bookingUrl(ChatConversation $conversation, array $fields): string
+    {
+        return route('booking.airport-transfer', [
+            'ref' => 'chat', 'c' => $conversation->id,
+            'chat_signature' => hash_hmac('sha256', $conversation->id, (string) config('app.key')),
+            ...$fields,
+        ]);
     }
 
     private function requestHuman(array $input, ChatConversation $conversation): array

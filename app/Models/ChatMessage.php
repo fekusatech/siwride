@@ -13,12 +13,12 @@ class ChatMessage extends Model
     public const UPDATED_AT = null;
 
     protected $fillable = [
-        'conversation_id', 'role', 'admin_id', 'body', 'api_content', 'in_api_history', 'tool_calls', 'model',
+        'conversation_id', 'request_hash', 'role', 'admin_id', 'body', 'api_content', 'in_api_history', 'tool_calls', 'model',
         'input_tokens', 'cache_read_tokens', 'cache_write_tokens', 'output_tokens', 'cost_usd', 'latency_ms',
         'stop_reason', 'rating', 'flagged_by_admin_id', 'flag_note', 'meta', 'created_at',
     ];
 
-    protected $hidden = ['api_content'];
+    protected $hidden = ['api_content', 'request_hash'];
 
     protected $attributes = ['in_api_history' => true];
 

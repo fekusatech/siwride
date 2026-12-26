@@ -37,6 +37,7 @@ use Laravel\Fortify\Features;
 Route::prefix('chat')->name('chat.')->middleware('throttle:120,1')->group(function () {
     Route::get('config', [ChatController::class, 'config'])->name('config');
     Route::post('messages', [ChatController::class, 'store'])->name('messages.store');
+    Route::get('conversations', [ChatController::class, 'index'])->name('conversations.index');
     Route::get('conversations/{conversation}', [ChatController::class, 'show'])->name('conversations.show');
     Route::post('conversations/{conversation}/contact', [ChatController::class, 'contact'])->name('conversations.contact');
     Route::post('conversations/{conversation}/handover', [ChatController::class, 'handover'])->name('conversations.handover');

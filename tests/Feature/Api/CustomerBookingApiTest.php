@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\ChatConversation;
+use App\Models\ChatMessage;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\Setting;
@@ -100,7 +102,17 @@ it('uses the shared transfer estimate in the web response', function () {
         ->assertJsonPath('prices.0.estimated_price', 225001);
 });
 
-it('creates a customer booking and returns its payment url', function () {
+it('creates a customer booking and returns its payment url', function (bool $fromChat) {
+    $attribution = [];
+    $conversationId = null;
+    if ($fromChat) {
+        $visitor = bin2hex(random_bytes(32));
+        $conversation = ChatConversation::factory()->create(['visitor_token_hash' => hash('sha256', $visitor), 'channel' => 'app', 'customer_id' => null]);
+        $message = ChatMessage::factory()->for($conversation, 'conversation')->create(['role' => 'ai', 'meta' => ['links' => [['kind' => 'booking']]]]);
+        $this->postJson(route('api.customer.chat.messages.link-click', $message), [], ['X-Chat-Visitor' => $visitor])->assertOk();
+        $conversationId = $conversation->id;
+        $attribution = ['chat_conversation_id' => $conversationId, 'chat_signature' => hash_hmac('sha256', $conversationId, config('app.key'))];
+    }
     Mail::fake();
 
     $vehicle = VehicleCategory::query()->create([
@@ -121,6 +133,7 @@ it('creates a customer booking and returns its payment url', function () {
 
     $this->mock(CustomerTransferBookingService::class)
         ->shouldReceive('create')
+        ->withArgs(fn (array $data): bool => $data['chat_conversation_id'] === $conversationId)
         ->once()
         ->andReturn($order);
     $this->mock(CustomerOrderPaymentService::class)
@@ -129,6 +142,7 @@ it('creates a customer booking and returns its payment url', function () {
         ->andReturn('https://checkout.xendit.co/example');
 
     $this->postJson('/api/v1/customer/bookings', [
+        ...$attribution,
         'customer_name' => 'Guest Customer',
         'email' => 'guest@example.com',
         'customer_phone' => '08123456789',
@@ -146,7 +160,7 @@ it('creates a customer booking and returns its payment url', function () {
     ])->assertCreated()
         ->assertJsonPath('data.booking_code', 'SWABC123')
         ->assertJsonPath('payment_url', 'https://checkout.xendit.co/example');
-});
+})->with([false, true]);
 
 it('requires the booking email when tracking', function () {
     Order::factory()->create([
