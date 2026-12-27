@@ -1334,15 +1334,15 @@
                 </h3>
                 <p style="color: #b5b5b5; font-size: 15px; line-height: 1.7; margin: 0;">
                     Get the Siwride app for faster booking, live price estimates, and easy trip
-                    tracking &mdash; download the APK directly, no Play Store needed.
+                    tracking.
                 </p>
             </div>
             <a
-                href="/download-app"
+                href="https://play.google.com/store/apps/details?id=com.siwride.customer"
                 class="travhub-btn"
                 style="display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0;"
             >
-                <i class="fas fa-download"></i> Download APK
+                <i class="fab fa-google-play" aria-hidden="true"></i> Get it on Google Play
             </a>
         </div>
     </section>
