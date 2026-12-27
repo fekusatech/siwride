@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Setting;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -14,31 +15,34 @@ class SettingController extends Controller
 {
     public function general(): Response
     {
-        return Inertia::render('Admin/Settings/General', [
-            'setting' => Setting::values([
-                'business_name' => config('app.name', 'Siwride'),
-                'logo' => null,
-                'recaptcha_enabled' => '0',
-                'recaptcha_site_key' => null,
-                'recaptcha_secret_key' => null,
-                'xendit_enabled' => '0',
-                'xendit_secret_key' => null,
-                'xendit_public_key' => null,
-                'xendit_webhook_token' => null,
-                'referral_commission_amount' => '50000',
-                'referral_window_days' => '30',
-                'dp_percent_default' => '30',
-                'platform_commission_percent' => '10',
-                'min_withdrawal_amount' => '100000',
-                'updated_at' => Setting::query()->max('updated_at'),
-            ]),
+        $setting = Setting::values([
+            'business_name' => config('app.name', 'Siwride'),
+            'logo' => null,
+            'recaptcha_enabled' => '0',
+            'recaptcha_site_key' => null,
+            'recaptcha_secret_key' => null,
+            'xendit_enabled' => '0',
+            'xendit_secret_key' => null,
+            'xendit_public_key' => null,
+            'xendit_webhook_token' => null,
+            'referral_commission_amount' => '50000',
+            'referral_window_days' => '30',
+            'dp_percent_default' => '30',
+            'platform_commission_percent' => '10',
+            'min_withdrawal_amount' => '100000',
+            'updated_at' => Setting::query()->max('updated_at'),
         ]);
+        $setting['booking_notification_emails'] = Setting::bookingNotificationEmails();
+
+        return Inertia::render('Admin/Settings/General', ['setting' => $setting]);
     }
 
-    public function updateGeneral(Request $request)
+    public function updateGeneral(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'business_name' => ['required', 'string', 'max:255'],
+            'booking_notification_emails' => Setting::BOOKING_EMAIL_RULES,
+            'booking_notification_emails.*' => Setting::BOOKING_EMAIL_RULE,
             'logo' => ['nullable', 'image', 'max:2048'],
             'recaptcha_enabled' => ['required', 'boolean'],
             'recaptcha_site_key' => ['nullable', 'string', 'max:255'],
@@ -68,6 +72,7 @@ class SettingController extends Controller
         }
 
         Setting::setValue('business_name', $validated['business_name']);
+        Setting::setValue('booking_notification_emails', json_encode($validated['booking_notification_emails'], JSON_THROW_ON_ERROR));
         Setting::setValue('recaptcha_enabled', $validated['recaptcha_enabled'] ? '1' : '0');
         Setting::setValue('recaptcha_site_key', $validated['recaptcha_site_key'] ?? '');
         Setting::setValue('recaptcha_secret_key', $validated['recaptcha_secret_key'] ?? '');

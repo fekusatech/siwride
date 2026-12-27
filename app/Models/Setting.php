@@ -6,6 +6,18 @@ use Illuminate\Database\Eloquent\Model;
 
 class Setting extends Model
 {
+    public const BOOKING_EMAIL_RULES = ['required', 'array', 'list', 'min:1', 'max:100'];
+
+    public const BOOKING_EMAIL_RULE = ['required', 'string', 'email:rfc', 'max:254', 'distinct:ignore_case'];
+
+    /** @return list<string> */
+    public static function bookingNotificationEmails(): array
+    {
+        $value = static::getValue('booking_notification_emails');
+
+        return $value === null ? ['info.siwride@gmail.com'] : json_decode($value, true, flags: JSON_THROW_ON_ERROR);
+    }
+
     protected $fillable = [
         'setting_key',
         'setting_value',

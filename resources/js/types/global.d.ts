@@ -43,7 +43,6 @@ declare module '@inertiajs/core' {
                 favicon: string | null;
                 recaptcha_enabled: string;
                 recaptcha_site_key: string | null;
-                recaptcha_secret_key: string | null;
                 updated_at: string | null;
             };
             [key: string]: unknown;

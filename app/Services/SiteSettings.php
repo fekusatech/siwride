@@ -14,7 +14,6 @@ class SiteSettings
             'logo' => null,
             'recaptcha_enabled' => '0',
             'recaptcha_site_key' => null,
-            'recaptcha_secret_key' => null,
 
             // Company Info
             'company_phone' => '+62 812-3456-78',
@@ -181,7 +180,10 @@ class SiteSettings
             ],
         ];
 
-        $settings = array_diff_key(Setting::values($defaults), array_flip(['chat_custom_knowledge', 'chat_extra_instructions']));
+        $settings = array_diff_key(Setting::values($defaults), array_flip([
+            'chat_custom_knowledge', 'chat_extra_instructions', 'booking_notification_emails',
+            'recaptcha_secret_key', 'xendit_secret_key', 'xendit_webhook_token',
+        ]));
 
         // Decode JSON arrays if they are strings
         $jsonKeys = ['our_services', 'popular_destinations', 'why_choose_us_features', 'customer_testimonials', 'faq_items', 'booking_extras'];

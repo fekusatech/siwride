@@ -1,5 +1,6 @@
 <?php
 
+use App\Mail\AdminBookingPaidMail;
 use App\Mail\BookingConfirmedMail;
 use App\Models\Activity;
 use App\Models\ActivityBooking;
@@ -92,10 +93,12 @@ it('validates signed IDR webhooks and ignores failed checkout channel attempts',
     notifyDoku(array_replace_recursive($payload, ['order' => ['currency' => 'USD']]))->assertUnprocessable();
     notifyDoku(array_replace_recursive($payload, ['transaction' => ['status' => 'FAILED']]))->assertSuccessful();
     expect($order->fresh()->payment_status)->toBe('pending');
+    Mail::assertNothingQueued();
     notifyDoku($payload)->assertSuccessful();
     notifyDoku($payload)->assertSuccessful();
     expect($order->fresh()->payment_status)->toBe('paid')->and($order->fresh()->status)->toBe('confirmed');
     Mail::assertSent(BookingConfirmedMail::class, 1);
+    Mail::assertQueued(AdminBookingPaidMail::class, 1);
 });
 
 it('accepts late success without reopening a cancelled booking', function () {
@@ -105,6 +108,7 @@ it('accepts late success without reopening a cancelled booking', function () {
     notifyDoku(['order' => ['invoice_number' => DB::table('doku_payments')->value('invoice_number'), 'amount' => 100000], 'transaction' => ['status' => 'SUCCESS']])->assertSuccessful();
     expect($order->fresh()->payment_status)->toBe('paid')->and($order->fresh()->status)->toBe('cancelled');
     Mail::assertNothingSent();
+    Mail::assertNothingQueued();
 });
 
 it('routes service and activity web bookings to IDR checkout after voucher discounts', function (string $kind) {
@@ -137,6 +141,7 @@ it('credits a driver deposit once on duplicate success notifications', function 
     notifyDoku($payload)->assertSuccessful();
     notifyDoku($payload)->assertSuccessful();
     expect($booking->fresh()->payment_status)->toBe('paid');
+    Mail::assertQueued(AdminBookingPaidMail::class, 1);
     expect(DriverWalletTransaction::query()->where('booking_code', $booking->booking_code)->count())->toBe(1);
 });
 
@@ -203,6 +208,7 @@ it('quotes native service bookings without writes and confirms their deposit aft
         'transaction' => ['status' => 'SUCCESS'],
     ])->assertOk();
     $this->postJson($status, ['email' => $payload['customer_email']])->assertOk()->assertJsonPath('data.payment_status', 'paid');
+    Mail::assertQueued(AdminBookingPaidMail::class, fn ($mail) => $mail->booking->booking_code === $code);
     Http::assertSent(fn ($request) => $request['order']['callback_url'] === route('api.customer.services.payment-return'));
 })->with(['activities', 'driver-services']);
 
@@ -267,6 +273,11 @@ it('searches and books an active ride sharing schedule from Flutter', function (
         'passengers' => 2, 'customer_name' => 'Another Customer', 'email' => 'another@example.com',
     ])->assertUnprocessable()->assertJsonValidationErrors('passengers');
 
+    notifyDoku([
+        'order' => ['invoice_number' => DB::table('doku_payments')->sole()->invoice_number, 'amount' => 200000],
+        'transaction' => ['status' => 'SUCCESS'],
+    ])->assertOk();
+    Mail::assertQueued(AdminBookingPaidMail::class, fn ($mail) => $mail->booking->trip_type === 'sharing_ride');
 });
 
 it('charges trusted transfer extras once per leg through the native payment route', function () {

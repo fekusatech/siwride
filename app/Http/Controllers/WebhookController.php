@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Mail\AdminBookingPaidMail;
 use App\Mail\BookingConfirmedMail;
 use App\Mail\DriverServiceAssignedMail;
 use App\Models\ActivityBooking;
@@ -93,14 +94,10 @@ class WebhookController extends Controller
      */
     private function verifyToken(Request $request): bool
     {
-        $token = Setting::getValue('xendit_webhook_token') ?? config('services.xendit.webhook_token');
+        $token = Setting::getValue('xendit_webhook_token') ?: config('services.xendit.webhook_token');
         $callbackToken = $request->header('x-callback-token');
 
-        if (! $token) {
-            return true;
-        }
-
-        return $callbackToken === $token;
+        return filled($token) && is_string($callbackToken) && hash_equals($token, $callbackToken);
     }
 
     /**
@@ -173,28 +170,62 @@ class WebhookController extends Controller
         return ActivityBooking::where('booking_code', $bookingCode)->first();
     }
 
+    private function scheduleAdminNotification(Order|ActivityBooking|DriverServiceBooking $booking): void
+    {
+        if (in_array($booking->status, ['cancelled', 'completed'], true) || $booking->payment_status === 'paid') {
+            return;
+        }
+
+        DB::afterCommit(function () use ($booking): void {
+            $recipients = rescue(fn () => Setting::bookingNotificationEmails(), []);
+            foreach ($recipients as $email) {
+                rescue(fn () => Mail::to($email)->queue(new AdminBookingPaidMail($booking)));
+            }
+        });
+    }
+
+    private function updateUnpaidBooking(Order|ActivityBooking|DriverServiceBooking $booking, string $status): bool
+    {
+        $query = $booking->newQuery()->whereNotIn('payment_status', ['paid', 'refunded']);
+
+        if ($booking instanceof Order) {
+            $query->where(fn ($orders) => $orders->whereKey(array_filter([$booking->id, $booking->linked_order_id]))
+                ->orWhere('linked_order_id', $booking->id));
+        } else {
+            $query->whereKey($booking->id);
+        }
+
+        return $query->update(['payment_status' => $status]) > 0;
+    }
+
     private function markActivityBookingPaid(?ActivityBooking $booking): void
     {
         if (! $booking) {
             return;
         }
 
-        $booking->update([
-            'payment_status' => ActivityBooking::PAYMENT_PAID,
-            'status' => ActivityBooking::STATUS_CONFIRMED,
-        ]);
-        DriverReferralAttribution::qualify($booking);
+        DB::transaction(function () use ($booking): void {
+            $locked = ActivityBooking::query()->lockForUpdate()->findOrFail($booking->id);
+            if ($locked->payment_status === ActivityBooking::PAYMENT_PAID) {
+                return;
+            }
+
+            $this->scheduleAdminNotification($locked);
+            $locked->update([
+                'payment_status' => ActivityBooking::PAYMENT_PAID,
+                'status' => ActivityBooking::STATUS_CONFIRMED,
+            ]);
+            DriverReferralAttribution::qualify($locked);
+        });
 
         Log::info("Xendit Webhook — activity booking {$booking->booking_code} marked as paid");
     }
 
     private function markActivityBookingFailed(?ActivityBooking $booking): void
     {
-        if (! $booking) {
+        if (! $booking || ! $this->updateUnpaidBooking($booking, ActivityBooking::PAYMENT_FAILED)) {
             return;
         }
-
-        $booking->update(['payment_status' => ActivityBooking::PAYMENT_FAILED]);
         DriverReferralAttribution::void($booking);
 
         Log::info("Xendit Webhook — activity booking {$booking->booking_code} marked as failed");
@@ -202,11 +233,9 @@ class WebhookController extends Controller
 
     private function markActivityBookingExpired(?ActivityBooking $booking): void
     {
-        if (! $booking) {
+        if (! $booking || ! $this->updateUnpaidBooking($booking, ActivityBooking::PAYMENT_EXPIRED)) {
             return;
         }
-
-        $booking->update(['payment_status' => ActivityBooking::PAYMENT_EXPIRED]);
         DriverReferralAttribution::void($booking);
 
         Log::info("Xendit Webhook — activity booking {$booking->booking_code} marked as expired");
@@ -247,6 +276,7 @@ class WebhookController extends Controller
             }
 
             $wasPaid = $lockedBooking->payment_status === DriverServiceBooking::PAYMENT_PAID;
+            $this->scheduleAdminNotification($lockedBooking);
             $driver = $lockedBooking->driverService?->driver;
 
             $lockedBooking->update([
@@ -303,11 +333,9 @@ class WebhookController extends Controller
 
     private function markDriverServiceBookingFailed(?DriverServiceBooking $booking): void
     {
-        if (! $booking) {
+        if (! $booking || ! $this->updateUnpaidBooking($booking, DriverServiceBooking::PAYMENT_FAILED)) {
             return;
         }
-
-        $booking->update(['payment_status' => DriverServiceBooking::PAYMENT_FAILED]);
         DriverReferralAttribution::void($booking);
 
         Log::info("Xendit Webhook — driver service booking {$booking->booking_code} marked as failed");
@@ -315,11 +343,9 @@ class WebhookController extends Controller
 
     private function markDriverServiceBookingExpired(?DriverServiceBooking $booking): void
     {
-        if (! $booking) {
+        if (! $booking || ! $this->updateUnpaidBooking($booking, DriverServiceBooking::PAYMENT_EXPIRED)) {
             return;
         }
-
-        $booking->update(['payment_status' => DriverServiceBooking::PAYMENT_EXPIRED]);
         DriverReferralAttribution::void($booking);
 
         Log::info("Xendit Webhook — driver service booking {$booking->booking_code} marked as expired");
@@ -1087,21 +1113,28 @@ class WebhookController extends Controller
             return;
         }
 
-        $order->update([
-            'payment_status' => 'paid',
-            'status' => 'confirmed',
-        ]);
+        $order = DB::transaction(function () use ($order): ?Order {
+            $id = $order->is_return_trip && $order->linked_order_id ? $order->linked_order_id : $order->id;
+            $primary = Order::query()->lockForUpdate()->findOrFail($id);
+            if (in_array($primary->payment_status, ['paid', 'refunded'], true)) {
+                return null;
+            }
 
-        if ($order->linked_order_id) {
-            Order::where('id', $order->linked_order_id)->update([
+            $this->scheduleAdminNotification($primary);
+            $primary->update([
                 'payment_status' => 'paid',
                 'status' => 'confirmed',
             ]);
+            Order::where('linked_order_id', $primary->id)
+                ->when($primary->linked_order_id, fn ($query, $id) => $query->orWhere('id', $id))
+                ->update(['payment_status' => 'paid', 'status' => 'confirmed']);
+
+            return $primary;
+        }, attempts: 3);
+
+        if (! $order) {
+            return;
         }
-        Order::where('linked_order_id', $order->id)->update([
-            'payment_status' => 'paid',
-            'status' => 'confirmed',
-        ]);
 
         // Send booking confirmation email
         if ($order->customer_email) {
@@ -1129,12 +1162,9 @@ class WebhookController extends Controller
             return;
         }
 
-        $order->update(['payment_status' => 'expired']);
-
-        if ($order->linked_order_id) {
-            Order::where('id', $order->linked_order_id)->update(['payment_status' => 'expired']);
+        if (! $this->updateUnpaidBooking($order, 'expired')) {
+            return;
         }
-        Order::where('linked_order_id', $order->id)->update(['payment_status' => 'expired']);
 
         Log::info("Xendit Webhook — order {$order->booking_code} marked as expired");
     }
@@ -1152,12 +1182,9 @@ class WebhookController extends Controller
             return;
         }
 
-        $order->update(['payment_status' => 'failed']);
-
-        if ($order->linked_order_id) {
-            Order::where('id', $order->linked_order_id)->update(['payment_status' => 'failed']);
+        if (! $this->updateUnpaidBooking($order, 'failed')) {
+            return;
         }
-        Order::where('linked_order_id', $order->id)->update(['payment_status' => 'failed']);
 
         Log::info("Xendit Webhook — order {$order->booking_code} marked as failed", [
             'reason' => $payload['failure_code'] ?? null,
@@ -1178,12 +1205,9 @@ class WebhookController extends Controller
             return;
         }
 
-        $order->update(['payment_status' => 'cancelled']);
-
-        if ($order->linked_order_id) {
-            Order::where('id', $order->linked_order_id)->update(['payment_status' => 'cancelled']);
+        if (! $this->updateUnpaidBooking($order, 'cancelled')) {
+            return;
         }
-        Order::where('linked_order_id', $order->id)->update(['payment_status' => 'cancelled']);
 
         Log::info("Xendit Webhook — order {$order->booking_code} marked as cancelled");
     }

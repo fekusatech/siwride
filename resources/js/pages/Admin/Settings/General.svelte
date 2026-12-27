@@ -1,14 +1,15 @@
 <script lang="ts">
-    import AdminLayout from '@/layouts/AdminLayout.svelte';
+    import { useForm, page } from '@inertiajs/svelte';
     import AppHead from '@/components/AppHead.svelte';
-    import { useForm, page, router } from '@inertiajs/svelte';
-    import { fade } from 'svelte/transition';
+    import AdminLayout from '@/layouts/AdminLayout.svelte';
+    import { updateGeneral } from '@/routes/admin/settings';
 
     let { setting } = $props();
 
     // svelte-ignore state_referenced_locally
     const form = useForm({
         business_name: setting.business_name,
+        booking_notification_emails: setting.booking_notification_emails as string[],
         logo: null as File | null,
         recaptcha_enabled: setting.recaptcha_enabled === '1',
         recaptcha_site_key: setting.recaptcha_site_key ?? '',
@@ -24,7 +25,7 @@
         min_withdrawal_amount: setting.min_withdrawal_amount ?? '100000',
     });
 
-    let logoPreview = $state<string | null>(null);
+    let logoPreview = $derived(storagePreview(setting.logo));
 
     function storagePreview(path: string | null) {
         if (!path || path === '0' || path === 'false') {
@@ -34,13 +35,9 @@
         return `/storage/${path}?v=${new Date(setting.updated_at).getTime()}`;
     }
 
-    // Sync previews with props when they change (after successful submission)
-    $effect(() => {
-        logoPreview = storagePreview(setting.logo);
-    });
-
     function handleLogoChange(e: Event) {
         const file = (e.target as HTMLInputElement).files?.[0];
+
         if (file) {
             form.logo = file;
             const reader = new FileReader();
@@ -52,7 +49,7 @@
     function submit(e: Event) {
         e.preventDefault();
 
-        form.post('/admin/settings/general', {
+        form.post(updateGeneral.url(), {
             forceFormData: true,
             preserveScroll: true,
             onSuccess: () => {
@@ -203,6 +200,56 @@
                                     </div>
                                 </div>
                             </div>
+
+                            <hr class="my-4 opacity-50" />
+
+                            <fieldset class="mb-4">
+                                <legend class="form-label fw-bold">Booking Email Notifications</legend>
+                                <p class="text-muted small">
+                                    Each recipient gets a separate email when a customer pays in full or pays a deposit.
+                                </p>
+                                {#each form.booking_notification_emails as _, index (index)}
+                                    {@const error = form.errors[`booking_notification_emails.${index}`]}
+                                    <div class="mb-2">
+                                        <label class="visually-hidden" for="recipient-{index}">Recipient {index + 1}</label>
+                                        <div class="input-group">
+                                            <input
+                                                id="recipient-{index}"
+                                                class="form-control"
+                                                type="email"
+                                                required
+                                                maxlength="254"
+                                                placeholder="name@example.com"
+                                                bind:value={form.booking_notification_emails[index]}
+                                                aria-invalid={!!error}
+                                                aria-describedby={error ? `recipient-error-${index}` : undefined}
+                                            />
+                                            <button
+                                                type="button"
+                                                class="btn btn-outline-danger"
+                                                aria-label="Remove recipient {index + 1}"
+                                                disabled={form.booking_notification_emails.length === 1}
+                                                onclick={() => {
+                                                    form.booking_notification_emails = form.booking_notification_emails.filter((_, i) => i !== index);
+                                                    form.clearErrors();
+                                                }}
+                                            >Remove</button>
+                                        </div>
+                                        {#if error}
+                                            <div id="recipient-error-{index}" class="text-danger small" role="alert">{error}</div>
+                                        {/if}
+                                    </div>
+                                {/each}
+                                {#if form.errors.booking_notification_emails}
+                                    <div class="text-danger small" role="alert">{form.errors.booking_notification_emails}</div>
+                                {/if}
+                                <button
+                                    type="button"
+                                    class="btn btn-outline-primary btn-sm"
+                                    disabled={form.booking_notification_emails.length >= 100}
+                                    onclick={() => form.booking_notification_emails = [...form.booking_notification_emails, '']}
+                                >Add Email</button>
+                            </fieldset>
 
                             <hr class="my-4 opacity-50" />
 
@@ -528,8 +575,7 @@
 </AdminLayout>
 
 <style>
-    .logo-preview-container,
-    .favicon-preview-container {
+    .logo-preview-container {
         border-style: dashed !important;
         border-width: 2px !important;
     }
